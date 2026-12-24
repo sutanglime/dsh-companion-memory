@@ -26,6 +26,7 @@ import {
   resolveConfig,
 } from './lib/engine.js'
 import { MemoryStore } from './lib/store.js'
+import { addLink, suggestLinks } from './lib/engine.js'
 
 const DAY = 86400000
 const HOUR = 3600000
@@ -703,6 +704,58 @@ await check('自动提炼：runExtraction 走通 LLM → 记忆卡 → watermark
   } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) }
 })
 
+await check('A-MEM 式关联：共享 keywords/主题才会被建议链接', () => {
+  const config = resolveConfig({})
+  const store = { has: () => false }
+  const recA = buildExtractionRecord(store, {
+    summary: '主人喜欢在武汉吃热干面', source_excerpt: 'x', source_id: 's#1', types: ['preference'],
+    keywords: ['热干面', '武汉'], topic_id: 'food', people: [], places: ['武汉'], objects: ['热干面'], topics: ['饮食'],
+    occurred_precision: 'unknown',
+  }, { id: 's#1', text: 'x' }, config, Date.now())
+  const recB = { id: 'm-b', status: 'valid', summary: '另一个人也喜欢热干面', keywords: ['热干面'], facets: { types: ['fact'], topics: ['饮食'], places: [], people: [], objects: [], occurred_time: { precision: 'unknown' } } }
+  const recC = { id: 'm-c', status: 'valid', summary: '完全无关', keywords: ['滑雪'], facets: { types: ['preference'], topics: [], places: [], people: [], objects: [], occurred_time: { precision: 'unknown' } } }
+  assert.deepEqual(suggestLinks(recA, [recA, recB, recC]), ['m-b'])
+  assert.equal(addLink(recA, 'm-b'), true)
+  assert.equal(addLink(recA, 'm-b'), false)
+})
+
+await check('灵魂可移植性：导出 → 清空 → 恢复后连续性状态与记忆一致', async () => {
+  const dirA = await mkdtemp(path.join(tmpdir(), 'cm-soul-a-'))
+  const dirB = await mkdtemp(path.join(tmpdir(), 'cm-soul-b-'))
+  try {
+    const a = new MemoryStore(dirA)
+    await a.load()
+    a.state.entity = {
+      ...a.state.entity,
+      base_persona: '鲸鱼娘：自称人家，称主人为主人，喜欢米饭',
+      current_state: '正在一起做记忆插件',
+      state_version: 7,
+      updated_at: '2026-12-24T00:00:00.000Z',
+    }
+    await a.put({ id: 'm-soul-1', owner_id: 'local-user', scope_id: 'companion', fact_key: 'user.food', topic_id: 'food', summary: '主人喜欢热干面', source_refs: [{ event_id: 's#1', excerpt: '热干面' }], created_at: '2026-12-24T00:00:00.000Z', status: 'valid', tier: 'hot', stage: 'detail', facets: { types: ['preference'], occurred_time: { precision: 'unknown' }, places: [], people: [], objects: [], topics: ['饮食'] }, keywords: ['热干面'], links: [], heat: 0.5, heat_at: '2026-12-24T00:00:00.000Z' })
+    await a.saveState()
+    const exported = JSON.stringify({ entity: a.state.entity, records: a.list() })
+    const b = new MemoryStore(dirB)
+    await b.load()
+    const data = JSON.parse(exported)
+    b.state.entity = { ...b.state.entity, ...data.entity }
+    for (const r of data.records) b.records.set(r.id, r)
+    await b.saveRecords()
+    await b.saveState()
+    const c = new MemoryStore(dirB)
+    await c.load()
+    assert.equal(c.state.entity.base_persona, data.entity.base_persona)
+    assert.equal(c.state.entity.current_state, data.entity.current_state)
+    assert.equal(c.state.entity.state_version, 7)
+    assert.equal(c.list().length, 1)
+    assert.equal(c.list()[0].summary, '主人喜欢热干面')
+    assert.deepEqual(c.list()[0].keywords, ['热干面'])
+  } finally {
+    await rm(dirA, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    await rm(dirB, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
 console.log('')
 console.log(`自检结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) {
@@ -711,4 +764,5 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log('全部通过 ✅')
+
 

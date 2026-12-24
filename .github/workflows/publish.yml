@@ -36,7 +36,7 @@ jobs:
           npm --version
           node -e "console.log('package version:', require('./package.json').version)"
 
-      - name: 自检（51 项固定用例）
+      - name: 自检（53 项固定用例）
         run: node selfcheck.mjs
 
       # npm 官方排错条目：package.json 的 repository.url 必须与 GitHub 仓库一致，

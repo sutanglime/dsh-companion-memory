@@ -117,3 +117,4 @@
 - ✅ **P0-1 自动记忆卡提炼**：`lib/extract.js`（后台触发 `maybeExtract` + `memory_extract` 工具手动触发；出处逐字校验、fact_key/摘要去重、watermark、失败静默降级；`extract.enabled` 默认 false）。自检 46→51 项。
 - ✅ **P0-2 评测扩容**：34 关键词 + 34 改写 + 14 反例（原 16+16+6）；向量实现链路复测：关键词 accepted 33/34、items 31/34；改写 accepted 34/34、items 28/34；反例 0/14。**CI 门限仍待办**（评测用例含隐私，需要脱敏样本或外置）。
 - ⏳ P0-3：待 DSH 重启后验证本地 `vector.enabled` + 自动提炼的真实 LLM 调用。
+- ✅ **A-MEM 式关键词关联**：memory card 增加 keywords + links（共享 keywords/topics/实体名自动双向链接）；引擎 ecordText/matchedDimensions 纳入 keywords。selfcheck 51→53 项（+「灵魂可移植性」自检）。

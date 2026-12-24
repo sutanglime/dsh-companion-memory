@@ -26,7 +26,7 @@
 
 ## 工具
 
-- `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引）。
+- `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引、`keywords`；按共享关键词/主题自动建立双向 `links`）。
 - `memory_recall` — 按用户线索检索冷库，**两条通道一起查**：记忆卡（带维度索引、强精确匹配优先）
   与归档原文（BM25 词法，返回命中片段）。返回 `matched` / `ambiguous` / `not_found`，
   候选与正文共用 ≤3 条、≤480 tokens。
@@ -173,3 +173,7 @@ archive.jsonl  原文归档（追加写）
 ---
 
 开发路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)（P0 → P3）。
+## A-MEM 式关联与灵魂可移植性（2026-12-24）
+
+- **keywords + links**：`memory_remember` 与自动提炼都接受 `keywords`（3-6 个）；写入时按共享的 keywords / topics / 实体名自动建议并建立**双向 links**（`types` 与时间不参与，避免人人相连）。旧卡只补 `links` 字段，不改正文；`keywords` 也参与线索匹配与 `recordText`。
+- **灵魂可移植性自检**：`selfcheck.mjs` 新增 BMAM 式「导出 → 清空 → 恢复 → 比对」用例（continuity 的 base_persona / current_state / state_version 与记忆卡一致）。
