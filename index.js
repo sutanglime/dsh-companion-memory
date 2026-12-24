@@ -59,8 +59,8 @@ export async function apply(ctx, config) {
         const record = store.get(item.record.id)
         return record !== undefined && record.status === 'valid'
       }
-      // 归档条目：按索引里是否还在判断（契约/删除后立即失效）。
-      if (item.source === 'archive') return archiveIndex.byId.has(item.id)
+      // 归档 / 会话摘要通道的条目：都来自归档索引，按索引里是否还在判断（删除后立即失效）。
+      if (item.source === 'archive' || item.source === 'session') return archiveIndex.byId.has(item.id)
       return false
     })
     if (alive.length === 0) {

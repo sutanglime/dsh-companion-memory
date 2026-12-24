@@ -3,7 +3,7 @@
 > 基线：**v0.4.0**（2026-12-24 发布）
 > 已有：全自动对话归档、冷热分层与渐进冷却、记忆卡工具（remember / recall / forget / continuity / archive / status）、
 > 归档 BM25 检索 + 可选 **bge-small-zh-v1.5 向量通道**（RRF 融合 + 向量门控）、预算受限记忆快照。
-> 评测：`eval/`（16 关键词题 + 16 改写题 + 6 反例；冻结快照 `eval-snapshot-2026-12-24.jsonl`）。
+> 评测：`eval/`（34 关键词题 + 34 改写题 + 14 反例；冻结快照 `eval-snapshot-2026-12-24.jsonl`；另有合成 Dynamics / Generalization 评测 `dynamics-eval.mjs`）。
 > 参考资料目录：`..\dsh-companion-memory-refs\`
 
 ---
@@ -116,5 +116,9 @@
 
 - ✅ **P0-1 自动记忆卡提炼**：`lib/extract.js`（后台触发 `maybeExtract` + `memory_extract` 工具手动触发；出处逐字校验、fact_key/摘要去重、watermark、失败静默降级；`extract.enabled` 默认 false）。自检 46→51 项。
 - ✅ **P0-2 评测扩容**：34 关键词 + 34 改写 + 14 反例（原 16+16+6）；向量实现链路复测：关键词 accepted 33/34、items 31/34；改写 accepted 34/34、items 28/34；反例 0/14。**CI 门限仍待办**（评测用例含隐私，需要脱敏样本或外置）。
+- ✅ **P0-2 下一批：Dynamics / Generalization 评测**：`eval/dynamics-eval.mjs` + 合成 `dynamics-fixtures.json` / `dynamics-cases.json`（4 状态更新 + 2 迁移 + 5 记忆卡用例）。基线：`update_hit@3 4/4`、`stale_answer 2/4`、`update_answer_hit 1/4`；手动 supersede 2/2 通过；自动提炼遇同 `fact_key` 新值被跳过、旧卡仍 valid（`autoSuperseded=false`）；`--strict` 当前失败。详见 `eval/DYNAMICS-RESULTS.md`，给 P1-1 的自动冲突更新 / 时间有效边 / 召回去重建议见该文第 6 节。
 - ⏳ P0-3：待 DSH 重启后验证本地 `vector.enabled` + 自动提炼的真实 LLM 调用。
-- ✅ **A-MEM 式关键词关联**：memory card 增加 keywords + links（共享 keywords/topics/实体名自动双向链接）；引擎 ecordText/matchedDimensions 纳入 keywords。selfcheck 51→53 项（+「灵魂可移植性」自检）。
+- ✅ **A-MEM 式关键词关联**：memory card 增加 keywords + links（共享 keywords/topics/实体名自动双向链接）；引擎 recordText/matchedDimensions 纳入 keywords。selfcheck 51→53 项（+「灵魂可移植性」自检）。
+- ✅ **会话摘要层（LiCoMemory 灵感，P1-4 前菜）**：`lib/session-summaries.js` 按 40 条对话切窗生成抽取式 summary + keys，`memory_recall` 在归档 BM25 未放行时作为第三条通道受控补位（要求原文覆盖率 ≥0.75，注入始终是带 `session_id#seq` 出处的原文）。真实快照（向量关闭）34 正例：accepted 19→23、items 命中 19→22、反例误收 0/14。摘要不落盘（派生缓存）。
+- ✅ **灵魂导出 / 导入（BMAM，P2-4 前菜）**：`lib/transfer.js` + `memory_export` / `memory_import` 工具；导出连续性 + 全部记忆卡（含 superseded 历史），merge / replace 语义、replace 需 confirm+reason、悬空 links 清理、坏输入拒绝与失败回滚。不含 `archive.jsonl`（需另行迁移）。
+- ✅ 自检补齐：`selfcheck.mjs` 53→60 项（真实导出导入 roundtrip、merge/冲突/幂等、会话摘要路由与 fallback、超长会话切窗、工具导出导入）；`tests/` 另有合成模块测试与 CI 步骤。

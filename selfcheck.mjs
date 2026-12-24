@@ -27,6 +27,9 @@ import {
 } from './lib/engine.js'
 import { MemoryStore } from './lib/store.js'
 import { addLink, suggestLinks } from './lib/engine.js'
+import { buildSessionSummaries, loadSessionSummaries, recallViaSessions, routeSessions, saveSessionSummaries } from './lib/session-summaries.js'
+import { exportSoul, importSoul, serializeSoul, SoulError } from './lib/transfer.js'
+import { registerMemoryTools } from './lib/tools.js'
 
 const DAY = 86400000
 const HOUR = 3600000
@@ -103,6 +106,22 @@ function fakeStore(records, state = {}) {
       return records.find((item) => item.id === id)
     },
   }
+}
+
+function fakeToolCtx() {
+  const tools = new Map()
+  const ctx = {
+    effect(fn) {
+      fn()
+    },
+    tools: {
+      register(definition) {
+        tools.set(definition.name, definition)
+        return () => {}
+      },
+    },
+  }
+  return { ctx, tools }
 }
 
 const config = resolveConfig({})
@@ -719,7 +738,7 @@ await check('A-MEM 式关联：共享 keywords/主题才会被建议链接', () 
   assert.equal(addLink(recA, 'm-b'), false)
 })
 
-await check('灵魂可移植性：导出 → 清空 → 恢复后连续性状态与记忆一致', async () => {
+await check('灵魂可移植性：真实导出 → 清空 → 导入恢复后连续性状态与记忆一致', async () => {
   const dirA = await mkdtemp(path.join(tmpdir(), 'cm-soul-a-'))
   const dirB = await mkdtemp(path.join(tmpdir(), 'cm-soul-b-'))
   try {
@@ -734,14 +753,18 @@ await check('灵魂可移植性：导出 → 清空 → 恢复后连续性状态
     }
     await a.put({ id: 'm-soul-1', owner_id: 'local-user', scope_id: 'companion', fact_key: 'user.food', topic_id: 'food', summary: '主人喜欢热干面', source_refs: [{ event_id: 's#1', excerpt: '热干面' }], created_at: '2026-12-24T00:00:00.000Z', status: 'valid', tier: 'hot', stage: 'detail', facets: { types: ['preference'], occurred_time: { precision: 'unknown' }, places: [], people: [], objects: [], topics: ['饮食'] }, keywords: ['热干面'], links: [], heat: 0.5, heat_at: '2026-12-24T00:00:00.000Z' })
     await a.saveState()
-    const exported = JSON.stringify({ entity: a.state.entity, records: a.list() })
+    const doc = exportSoul(a)
+    assert.equal(doc.format, 'dsh-companion-memory-soul')
+    assert.equal(doc.format_version, 1)
+    assert.equal(doc.records.length, 1)
+    const exported = serializeSoul(doc)
     const b = new MemoryStore(dirB)
     await b.load()
-    const data = JSON.parse(exported)
-    b.state.entity = { ...b.state.entity, ...data.entity }
-    for (const r of data.records) b.records.set(r.id, r)
-    await b.saveRecords()
-    await b.saveState()
+    const result = await importSoul(b, exported, { mode: 'replace', confirm: true, reason: '自检恢复' })
+    assert.equal(result.ok, true)
+    assert.equal(result.counts.imported, 1)
+    assert.equal(result.counts.skipped, 0)
+    const data = { entity: a.state.entity, records: a.list() }
     const c = new MemoryStore(dirB)
     await c.load()
     assert.equal(c.state.entity.base_persona, data.entity.base_persona)
@@ -756,6 +779,231 @@ await check('灵魂可移植性：导出 → 清空 → 恢复后连续性状态
   }
 })
 
+await check('灵魂导入：merge 保留本机版本、报告冲突、清理悬空 links 且幂等', async () => {
+  const dirA = await mkdtemp(path.join(tmpdir(), 'cm-merge-a-'))
+  const dirB = await mkdtemp(path.join(tmpdir(), 'cm-merge-b-'))
+  try {
+    const a = new MemoryStore(dirA)
+    await a.load()
+    a.state.entity = { ...a.state.entity, base_persona: '鲸鱼娘', current_state: '在写记忆插件', state_version: 3, updated_at: '2026-12-24T00:00:00.000Z' }
+    await a.put({ id: 'm-import-1', summary: '导入卡：喜欢热干面', status: 'valid', tier: 'hot', keywords: ['热干面'], links: ['m-local-1', 'm-missing'], facets: { types: ['preference'], occurred_time: { precision: 'unknown' }, places: [], people: [], objects: [], topics: [] } })
+    await a.put({ id: 'm-dup', summary: '导入卡：旧版本', status: 'valid', tier: 'hot' })
+    await a.saveState()
+    const doc = exportSoul(a)
+
+    const b = new MemoryStore(dirB)
+    await b.load()
+    b.state.entity = { ...b.state.entity, base_persona: '本机人格', current_state: '', state_version: 2 }
+    await b.put({ id: 'm-dup', summary: '本机卡：不许覆盖', status: 'valid', tier: 'hot' })
+    await b.put({ id: 'm-local-1', summary: '本机卡：留下', status: 'valid', tier: 'hot' })
+    await b.put({ id: 'm-local-2', summary: '本机卡：孤链', status: 'valid', tier: 'hot', links: ['m-gone'] })
+    await b.saveState()
+
+    const first = await importSoul(b, doc, { mode: 'merge' })
+    assert.equal(first.ok, true)
+    assert.equal(first.counts.imported, 1)
+    assert.ok(first.skippedIds.includes('m-dup'))
+    assert.ok(first.conflicts.some((c) => c.id === 'm-dup'))
+    assert.equal(b.get('m-dup').summary, '本机卡：不许覆盖')
+    assert.equal(b.get('m-local-1').summary, '本机卡：留下')
+    assert.deepEqual(b.get('m-import-1').links, ['m-local-1'])
+    assert.deepEqual(b.get('m-local-2').links, [])
+    assert.equal(first.counts.linksRemoved, 2)
+    assert.equal(b.state.entity.base_persona, '本机人格')
+    assert.equal(b.state.entity.current_state, '在写记忆插件')
+    // 本机只缺 current_state，补入导入值后版本号递增：max(2, 3) + 1 = 4。
+    assert.equal(b.state.entity.state_version, 4)
+
+    const snapshot = JSON.stringify({ entity: b.state.entity, records: b.list() })
+    const second = await importSoul(b, doc, { mode: 'merge' })
+    assert.equal(second.ok, true)
+    assert.equal(second.counts.imported, 0)
+    assert.equal(second.counts.skipped, 2)
+    assert.equal(JSON.stringify({ entity: b.state.entity, records: b.list() }), snapshot)
+  } finally {
+    await rm(dirA, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    await rm(dirB, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('灵魂导入：坏文档 / replace 缺确认被拒绝且现有数据不变', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-bad-soul-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    await store.put({ id: 'm-keep', summary: '不能被坏导入破坏', status: 'valid', tier: 'hot' })
+    await store.saveState()
+    const beforeRecords = JSON.stringify(store.list())
+    const beforeEntity = JSON.stringify(store.state.entity)
+    const good = exportSoul(store)
+    await assert.rejects(() => importSoul(store, good, { mode: 'replace' }), (error) => error instanceof SoulError && error.code === 'CONFIRM_REQUIRED')
+    await assert.rejects(() => importSoul(store, { format: 'wrong' }, { mode: 'replace', confirm: true, reason: 'x' }), (error) => error instanceof SoulError)
+    await assert.rejects(() => importSoul(store, '{not json', { mode: 'merge' }), (error) => error instanceof SoulError && error.code === 'INVALID_JSON')
+    assert.equal(JSON.stringify(store.list()), beforeRecords)
+    assert.equal(JSON.stringify(store.state.entity), beforeEntity)
+    assert.equal(store.get('m-keep').summary, '不能被坏导入破坏')
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('会话摘要：合成归档生成摘要与关键词，强线索放行、弱线索只进候选', () => {
+  const entries = [
+    { id: 's1#1', session_id: 's1', seq: 1, at: '2026-12-20T10:00:00.000Z', speaker: 'user', text: '我想在西安用胶片相机拍夜景，预算一万。' },
+    { id: 's1#2', session_id: 's1', seq: 2, at: '2026-12-20T10:01:00.000Z', speaker: 'assistant', text: '西安夜景用胶片相机很合适，建议带三脚架。' },
+    { id: 's2#1', session_id: 's2', seq: 1, at: '2026-12-21T09:00:00.000Z', speaker: 'user', text: '今天天气不错，出去走走。' },
+    { id: 's2#2', session_id: 's2', seq: 2, at: '2026-12-21T09:01:00.000Z', speaker: 'assistant', text: '今天很适合散步。' },
+  ]
+  const summaries = buildSessionSummaries(entries)
+  assert.equal(summaries.length, 2)
+  const s1 = summaries.find((s) => s.session_id === 's1')
+  assert.ok(s1)
+  assert.ok(s1.keys.length >= 3 && s1.keys.length <= 8)
+  assert.ok(s1.keys.includes('西安') || s1.keys.includes('胶片') || s1.keys.includes('相机'))
+  assert.deepEqual(s1.source_ids, ['s1#1', 's1#2'])
+
+  const hit = routeSessions(summaries, '西安胶片相机')
+  assert.equal(hit.accepted, true)
+  assert.equal(hit.matched[0].session_id, 's1')
+  const weak = routeSessions(summaries, '今天好累')
+  assert.equal(weak.accepted, false)
+  assert.deepEqual(weak.matched, [])
+
+  const recalled = recallViaSessions(entries, '西安胶片相机')
+  assert.equal(recalled.accepted, true)
+  assert.ok(recalled.items.length > 0)
+  assert.ok(recalled.items.every((item) => item.session_id === 's1'))
+})
+
+await check('会话摘要：持久化 roundtrip 且缺失/损坏文件返回空列表', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-summary-'))
+  try {
+    const summaries = [{ session_id: 's1', summary: '摘要', keys: ['西安', '相机'], first_at: '2026-12-20T10:00:00.000Z', last_at: '2026-12-20T10:01:00.000Z', turn_count: 2, source_ids: ['s1#1', 's1#2'] }]
+    const file = path.join(dir, 'nested', 'session-summaries.json')
+    await saveSessionSummaries(file, summaries)
+    assert.deepEqual(await loadSessionSummaries(file), summaries)
+    assert.deepEqual(await loadSessionSummaries(path.join(dir, 'missing.json')), [])
+    const broken = path.join(dir, 'broken.json')
+    await saveSessionSummaries(broken, summaries)
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(broken, '{oops', 'utf8')
+    assert.deepEqual(await loadSessionSummaries(broken), [])
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('memory_recall：归档词法未放行时，会话摘要通道补位并保留原文出处', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-recall-session-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    const turns = [
+      { id: 's1#1', kind: 'turn', session_id: 's1', seq: 1, at: '2026-12-20T10:00:00.000Z', speaker: 'user', text: '我想在西安用胶片相机拍夜景，预算一万。', system_context: false },
+      { id: 's1#2', kind: 'turn', session_id: 's1', seq: 2, at: '2026-12-20T10:01:00.000Z', speaker: 'assistant', text: '西安夜景用胶片相机很合适，建议带三脚架。', system_context: false },
+      { id: 's2#1', kind: 'turn', session_id: 's2', seq: 1, at: '2026-12-21T09:00:00.000Z', speaker: 'user', text: '今天天气不错，出去走走。', system_context: false },
+    ]
+    for (const turn of turns) await store.archiveTurn(turn)
+    const resolved = resolveConfig({})
+    const archiveIndex = new ArchiveIndex(resolved.archiveIndex)
+    const { ctx, tools } = fakeToolCtx()
+    registerMemoryTools(ctx, {
+      store,
+      config: resolved,
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState: { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] },
+      archive: null,
+      archiveIndex,
+      vectorIndex: null,
+      extract: null,
+    })
+    const recall = tools.get('memory_recall')
+    assert.ok(recall)
+    const result = await recall.execute({ cue: '西安胶片相机' })
+    assert.equal(result.ok, true)
+    assert.equal(result.status, 'matched')
+    assert.equal(result.channels.archive.accepted, false)
+    assert.equal(result.channels.sessions.usedAsFallback, true)
+    assert.ok(result.items.length > 0)
+    assert.ok(result.items.every((item) => item.source === 'session' && item.id.startsWith('s1#')))
+    assert.ok(result.items[0].excerpt.includes('西安'))
+    assert.equal(result.candidates.some((candidate) => candidate.source === 'session'), true)
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('memory_export / memory_import 工具：导出文本再导入新目录可恢复', async () => {
+  const dirA = await mkdtemp(path.join(tmpdir(), 'cm-tool-soul-a-'))
+  const dirB = await mkdtemp(path.join(tmpdir(), 'cm-tool-soul-b-'))
+  try {
+    const a = new MemoryStore(dirA)
+    await a.load()
+    a.state.entity = { ...a.state.entity, base_persona: '工具导出的人格', current_state: '工具导出的状态', state_version: 5, updated_at: '2026-12-24T00:00:00.000Z' }
+    await a.put({ id: 'm-tool-1', summary: '工具导出的记忆卡', status: 'valid', tier: 'hot', keywords: ['导出'], links: [] })
+    await a.saveState()
+    const fakeA = fakeToolCtx()
+    registerMemoryTools(fakeA.ctx, {
+      store: a,
+      config: resolveConfig({}),
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState: { items: [] },
+      archive: null,
+      archiveIndex: null,
+      vectorIndex: null,
+      extract: null,
+    })
+    const exported = await fakeA.tools.get('memory_export').execute({})
+    assert.equal(exported.ok, true)
+    assert.equal(exported.counts.records, 1)
+    assert.equal(typeof exported.soul, 'string')
+
+    const b = new MemoryStore(dirB)
+    await b.load()
+    const fakeB = fakeToolCtx()
+    registerMemoryTools(fakeB.ctx, {
+      store: b,
+      config: resolveConfig({}),
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState: { items: [] },
+      archive: null,
+      archiveIndex: null,
+      vectorIndex: null,
+      extract: null,
+    })
+    const imported = await fakeB.tools.get('memory_import').execute({ soul: exported.soul, mode: 'replace', confirm: true, reason: '自检恢复' })
+    assert.equal(imported.ok, true)
+    assert.equal(imported.counts.imported, 1)
+    assert.equal(b.state.entity.base_persona, '工具导出的人格')
+    assert.equal(b.state.entity.current_state, '工具导出的状态')
+    assert.equal(b.state.entity.state_version, 5)
+    assert.equal(b.get('m-tool-1').summary, '工具导出的记忆卡')
+
+    const rejected = await fakeB.tools.get('memory_import').execute({ soul: '{oops', mode: 'merge' })
+    assert.equal(rejected.ok, false)
+    assert.equal(b.get('m-tool-1').summary, '工具导出的记忆卡')
+  } finally {
+    await rm(dirA, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    await rm(dirB, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('会话摘要：超长会话切窗后，局部话题能被摘要通道命中', () => {
+  const entries = []
+  for (let i = 1; i <= 120; i += 1) {
+    entries.push({ id: `long#${i}`, session_id: 'long', seq: i, at: new Date(Date.parse('2026-12-01T00:00:00.000Z') + i * 60000).toISOString(), speaker: 'user', text: `dsh 插件安装与配置检查第 ${i} 次，主人和人家继续看窗口状态。` })
+  }
+  for (let i = 121; i <= 140; i += 1) {
+    entries.push({ id: `long#${i}`, session_id: 'long', seq: i, at: new Date(Date.parse('2026-12-01T00:00:00.000Z') + i * 60000).toISOString(), speaker: 'user', text: `民宿发票报销流程核对第 ${i} 次，老板说住宿服务发票可以开。` })
+  }
+  const whole = recallViaSessions(entries, '民宿发票怎么报销')
+  assert.equal(whole.accepted, false)
+  const windowed = recallViaSessions(entries, '民宿发票怎么报销', { maxEntriesPerWindow: 20 })
+  assert.equal(windowed.accepted, true)
+  assert.ok(windowed.items.length > 0)
+  assert.ok(windowed.items.every((item) => item.seq > 120 && item.id === `long#${item.seq}`))
+})
+
 console.log('')
 console.log(`自检结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) {
@@ -764,5 +1012,3 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log('全部通过 ✅')
-
-

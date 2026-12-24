@@ -4,6 +4,8 @@
 
 - `recall-eval.mjs`：纯 BM25（v0.3.1 行为）的基线评测，可对比门控方案；
 - `vector-eval.mjs`：v0.4.0 实现链路（ArchiveIndex + VectorIndex + Python sidecar）评测。
+- `dynamics-eval.mjs`：Dynamics / Generalization 合成评测（状态更新 + 跨会话迁移 + 记忆卡 supersede + 自动提炼冲突），
+  结果见 `DYNAMICS-RESULTS.md`；`node eval/dynamics-eval.mjs --strict` 是 P1-1 的回归门禁（当前未达标）。
 
 ## 说明
 

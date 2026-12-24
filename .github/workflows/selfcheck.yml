@@ -45,8 +45,14 @@ jobs:
           }).catch((error) => { console.error(error); process.exit(1) });
           "
 
-      - name: 自检（53 项固定用例）
+      - name: 自检（60 项固定用例）
         run: node selfcheck.mjs
+
+      - name: 模块测试（合成数据，无隐私）
+        run: |
+          node tests/session-summaries.test.mjs
+          node tests/transfer.test.mjs
+          node tests/dynamics.test.mjs
 
       - name: 隐私闸：确认本地记忆数据未被跟踪
         run: |

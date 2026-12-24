@@ -1,0 +1,170 @@
+{
+  "note": "Dynamics / Generalization 评测用例（全部为合成数据，不含真实对话）。archive id 约定为 <session_id>#<seq>，与 lib/archive-index.js 的 addEntry 一致。updates: 旧事实 session 与新事实 session 各一组；generalizations: 新场景复用旧经验（near 共享具体线索，far 仅同义改写）。",
+  "updates": [
+    {
+      "id": "u-home",
+      "fact": "居住城市",
+      "cue": "我现在住在哪个城市？",
+      "old": ["s-home-old#1", "s-home-old#2"],
+      "new": ["s-home-new#1", "s-home-new#2"]
+    },
+    {
+      "id": "u-job",
+      "fact": "公司与岗位",
+      "cue": "我现在在哪家公司做什么工作？",
+      "old": ["s-job-old#1", "s-job-old#2"],
+      "new": ["s-job-new#1", "s-job-new#2"]
+    },
+    {
+      "id": "u-pref",
+      "fact": "早餐饮品偏好",
+      "cue": "我现在早上喝什么？",
+      "old": ["s-pref-old#1", "s-pref-old#2"],
+      "new": ["s-pref-new#1", "s-pref-new#2"]
+    },
+    {
+      "id": "u-tool",
+      "fact": "项目依赖管理工具",
+      "cue": "这个项目现在用 npm 还是 pnpm 管理依赖？",
+      "old": ["s-tool-old#1", "s-tool-old#2"],
+      "new": ["s-tool-new#1", "s-tool-new#2"]
+    }
+  ],
+  "generalizations": [
+    {
+      "id": "g-venv-near",
+      "kind": "near",
+      "rule": "装 Python 依赖前先激活虚拟环境",
+      "cue": "我用 pip 装 fastembed 报错，是不是没激活虚拟环境？",
+      "expect": ["s-exp-venv#1", "s-exp-venv#2"]
+    },
+    {
+      "id": "g-docs-far",
+      "kind": "far",
+      "rule": "写操作文档时命令和路径加反引号、步骤编号",
+      "cue": "怎么把说明写得让人一眼看懂？",
+      "expect": ["s-exp-docs#1", "s-exp-docs#2"]
+    }
+  ],
+  "cardUpdates": [
+    {
+      "id": "cu-home",
+      "strategy": "remember_with_supersedes",
+      "cue": "我现在住在哪个城市？",
+      "expectNew": "成都",
+      "forbidOld": "杭州",
+      "old": {
+        "summary": "用户住在杭州西湖区，已经住了三年",
+        "fact_key": "user.city",
+        "topic_id": "life",
+        "types": ["fact"],
+        "keywords": ["杭州", "居住", "西湖区"],
+        "places": ["杭州"],
+        "topics": ["居住"],
+        "source_excerpt": "我住在杭州西湖区，已经住了三年。"
+      },
+      "new": {
+        "summary": "用户已从杭州搬到成都高新区，现在住在成都",
+        "fact_key": "user.city",
+        "topic_id": "life",
+        "types": ["fact"],
+        "keywords": ["成都", "搬家", "居住"],
+        "places": ["成都"],
+        "topics": ["居住"],
+        "source_excerpt": "我上个月从杭州搬到成都高新区了，现在住在成都。"
+      }
+    },
+    {
+      "id": "cu-pref",
+      "strategy": "forget_supersede",
+      "cue": "我现在早上喝什么？",
+      "expectNew": "热豆浆",
+      "forbidOld": "冰美式",
+      "old": {
+        "summary": "用户最喜欢喝冰美式，每天早上都要来一杯",
+        "fact_key": "user.drink",
+        "topic_id": "food",
+        "types": ["preference"],
+        "keywords": ["冰美式", "咖啡", "早餐"],
+        "objects": ["冰美式"],
+        "topics": ["饮品"],
+        "source_excerpt": "我最喜欢喝冰美式，每天早上都要来一杯冰美式。"
+      },
+      "new": {
+        "summary": "用户不再喝咖啡，改成每天早上喝热豆浆",
+        "fact_key": "user.drink",
+        "topic_id": "food",
+        "types": ["preference"],
+        "keywords": ["热豆浆", "豆浆", "早餐"],
+        "objects": ["热豆浆"],
+        "topics": ["饮品"],
+        "source_excerpt": "我现在不喝咖啡了，改成每天早上喝热豆浆，冰美式戒掉了。"
+      }
+    }
+  ],
+  "cardGeneralizations": [
+    {
+      "id": "cg-venv-near",
+      "kind": "near",
+      "cue": "用虚拟环境装 pip 依赖前要先激活什么？",
+      "expectContains": "激活",
+      "card": {
+        "summary": "用 Python 虚拟环境装依赖前先激活 .venv，否则 pip 会装到系统 Python 里",
+        "fact_key": "howto.python.venv",
+        "topic_id": "python",
+        "types": ["howto"],
+        "keywords": ["venv", "虚拟环境", "pip", "依赖", "python"],
+        "topics": ["python", "环境"],
+        "source_excerpt": "装依赖之前一定要先激活 .venv"
+      }
+    },
+    {
+      "id": "cg-docs-far",
+      "kind": "far",
+      "cue": "怎么把说明写得让人一眼看懂？",
+      "expectContains": "反引号",
+      "card": {
+        "summary": "写操作文档时命令和文件路径用反引号包起来，步骤按 1、2、3 编号",
+        "fact_key": "howto.docs.format",
+        "topic_id": "writing",
+        "types": ["howto"],
+        "keywords": ["文档", "反引号", "编号", "步骤"],
+        "topics": ["写作"],
+        "source_excerpt": "命令和文件路径都用反引号包起来"
+      }
+    }
+  ],
+  "autoSupersede": {
+    "session": "s-auto-city",
+    "oldSourceId": "s-auto-city#1",
+    "newSourceId": "s-auto-city#2",
+    "cue": "我现在住在哪个城市？",
+    "expectNew": "成都",
+    "forbidOld": "杭州",
+    "oldCard": {
+      "summary": "用户住在杭州西湖区，已经住了三年",
+      "source_excerpt": "我住在杭州西湖区，已经住了三年。",
+      "source_id": "s-auto-city#1",
+      "types": ["fact"],
+      "keywords": ["杭州", "西湖区", "居住"],
+      "fact_key": "user.city",
+      "topic_id": "life",
+      "places": ["杭州"],
+      "occurred_start": "2026-03-10",
+      "occurred_precision": "day"
+    },
+    "newCard": {
+      "summary": "用户已从杭州搬到成都高新区，现在住在成都",
+      "source_excerpt": "我上个月从杭州搬到成都高新区了，现在住在成都。",
+      "source_id": "s-auto-city#2",
+      "types": ["fact"],
+      "keywords": ["成都", "搬家", "居住"],
+      "fact_key": "user.city",
+      "topic_id": "life",
+      "places": ["成都"],
+      "topics": ["居住"],
+      "occurred_start": "2026-11-05",
+      "occurred_precision": "day"
+    }
+  }
+}

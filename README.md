@@ -21,20 +21,25 @@
 | 冷热分层 | `pinned` / `hot` / `cold` 三层，`tier` 只决定调用位置，原文归档不动 |
 | 热度公式 | `heat = 0.45*F + 0.35*R + 0.20*O`，F 为去重且每日封顶的有效提及频率 |
 | 渐进冷却 | 细节(≤72h) → 摘要(≥24h 可用后) → 冷库(候选宽限期 7 天 + 热度 <0.30 或 14 天未提及) |
-| 线索召回 | 双通道：记忆卡 `0.80*S + 0.20*C`（自带维度索引）+ 归档原文 BM25 词法检索；**都不惩罚年代** |
+| 线索召回 | 三通道：记忆卡 `0.80*S + 0.20*C`（自带维度索引）+ 归档原文 BM25 词法检索 + 会话摘要层（40 条切窗关键词路由，仅在归档词法未放行时受控补位）；**都不惩罚年代** |
 | 预算约束 | 快照 1600 tokens = 固定 160 / 活跃 960 / 召回 480，互不借用 |
 
 ## 工具
 
 - `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引、`keywords`；按共享关键词/主题自动建立双向 `links`）。
-- `memory_recall` — 按用户线索检索冷库，**两条通道一起查**：记忆卡（带维度索引、强精确匹配优先）
-  与归档原文（BM25 词法，返回命中片段）。返回 `matched` / `ambiguous` / `not_found`，
+- `memory_recall` — 按用户线索检索冷库，**三条通道一起查**：记忆卡（带维度索引、强精确匹配优先）、
+  归档原文（BM25 词法，返回命中片段）与会话摘要层（归档词法没放行时的受控补位，要求命中原文与线索
+  加权覆盖率 ≥0.75）。注入的永远是带出处的原文条目。返回 `matched` / `ambiguous` / `not_found`，
   候选与正文共用 ≤3 条、≤480 tokens。
 - `memory_forget` — `delete`（连归档副本一起清）、`supersede`（更正并保留旧版本）、
   `recall_only`（问到再说）、`unpin`、`allow_normal`。
 - `memory_continuity` — 写入基础人格与当前相处状态；`reset: true` 在用户明确要求时清空两者。
 - `memory_archive` — `stats` 归档量与会话分布、`backfill` 从会话日志回填历史轮次、
   `purge` 清理本插件归档副本（按会话 / 按时间 / 全部，需用户明确依据）。
+- `memory_export` — 导出「灵魂」：连续性状态（基础人格 / 当前相处状态 / state_version）与全部记忆卡
+  （含 superseded 历史），可返回 JSON 文本或用 `file_path` 写盘；**不含 `archive.jsonl`**。
+- `memory_import` — 从 `memory_export` 的 JSON 文件或文本恢复。`merge`（默认）保留本机、相同 id 跳过、
+  空实体字段补齐；`replace` 清空记忆卡与连续性后整份恢复，必须 `confirm: true` 且带用户依据 `reason`。
 - `memory_status` — 各层条目数、Top 热度、预算余量、最近一次冷却结果。
 
 删除与更正会**立即**让已授权的召回副本失效，不需要等 30 分钟许可到期。
@@ -165,6 +170,11 @@ archive.jsonl  原文归档（追加写）
   记忆卡本身的 `S`（语义相似度）仍由词法相似度在本地替代（`fallback` 降级模式，禁止混用不同空间的分数）。
   实测见 `eval/VECTOR-RESULTS.md`；它补同义召回，但不替代 BM25。没配置或启动失败时退回纯 BM25。
 - **热度权重未经真实对话校准**：上游明确说明这是工程初值，不是心理学规律。
+- **会话摘要层是抽取式词法路由，不是 LLM 摘要**：按 40 条对话切窗，用窗口内词频/用户权重选 keys，
+  只证明「这个窗口在聊这些词」，不证明事实；注入前还要求原文与线索覆盖率 ≥0.75，否则只给候选。
+  同词歧义（「模型」「动作」这类泛词）仍可能误放行，且关键词质量受 `Intl.Segmenter` 运行环境影响。
+- **灵魂导出不含原文归档**：`memory_export` 只含连续性 + 记忆卡（含历史版本），适合迁移人格与事实；
+  `archive.jsonl` 是私密对话原文，需另行迁移，`memory_import` 也不会清空目标目录已有归档。
 - `token_counter_mode` 为 `estimated`：中文按 1 字≈1 token、拉丁字符 ≈4 字符 1 token
   估算并留有余量，不是硬保证。
 - `system_context` 标记是**启发式**（按已知的注入标题前缀匹配），已随条目写入归档，
@@ -176,4 +186,42 @@ archive.jsonl  原文归档（追加写）
 ## A-MEM 式关联与灵魂可移植性（2026-12-24）
 
 - **keywords + links**：`memory_remember` 与自动提炼都接受 `keywords`（3-6 个）；写入时按共享的 keywords / topics / 实体名自动建议并建立**双向 links**（`types` 与时间不参与，避免人人相连）。旧卡只补 `links` 字段，不改正文；`keywords` 也参与线索匹配与 `recordText`。
-- **灵魂可移植性自检**：`selfcheck.mjs` 新增 BMAM 式「导出 → 清空 → 恢复 → 比对」用例（continuity 的 base_persona / current_state / state_version 与记忆卡一致）。
+- **灵魂可移植性**：从自检升级为真实 `memory_export` / `memory_import` 工具（见下）。
+
+## 会话摘要层（LiCoMemory 灵感，2026-12-24）
+
+归档原文与记忆卡之间的中间层：`lib/session-summaries.js`
+
+- 按 `session_id` 聚合可用对话轮次，**每 40 条连续对话切一个窗口**（超长陪伴会话也能让「民宿 / 发票」这类局部话题进入 keys，而不是被高频词淹没）；
+- 每个窗口得到确定性抽取式 `summary`、3–8 个 `keys`、`entry_ids`；数字、代码关键字与下划线标识符不进 keys；
+- `memory_recall` 把它作为第三条通道：归档 BM25 未放行时，用线索匹配窗口 keys。**只有摘要路由放行且至少一条原文与线索的加权覆盖率 ≥0.75 才补位**；注入的永远是原文条目（带 `session_id#seq` 出处），不是 summary/keys；
+- 摘要纯派生、不落盘，按索引规模缓存；`buildSessionSummaries(entries, { maxEntriesPerWindow })` 可单独调用，`saveSessionSummaries` / `loadSessionSummaries` 提供可选持久化。
+
+在 2026-12-24 的真实冻结快照（34 正例 + 14 反例，向量通道关闭）上：
+
+| 指标 | 仅归档 BM25 | 加会话摘要补位 |
+|---|---|---|
+| 正例 accepted | 19/34 | **23/34** |
+| 正例 items 命中 | 19/34 | **22/34** |
+| 反例误收 | 0/14 | **0/14** |
+
+补位放行 4 条、命中 3 条（宁缺毋滥的 0.75 覆盖率门槛）；这是本地真实快照的测量，不是公开基准成绩。
+
+## 灵魂导出 / 导入（BMAM 灵感，2026-12-24）
+
+`lib/transfer.js` + `memory_export` / `memory_import` 工具：
+
+- **格式**：`{ format: 'dsh-companion-memory-soul', format_version: 1, exported_at, plugin_version, continuity, records, counts }`，`records` 含 valid 与 superseded 历史、keywords、links、facets、source_refs；不含归档；
+- **replace**：清空现有 `records` 与 `continuity` 后整份恢复；库与工具都要求 `confirm: true` 与非空 `reason`，校验失败不修改内存/磁盘；
+- **merge**：相同 id 保留本机版本并报告冲突；新 id 加入；本机为空的实体字段可补齐（版本号递增）；只保留指向最终存在 id 的 `links`，清理悬空链接并报告数量；重复导入幂等；
+- 工具可用 `file_path` 读写整份 JSON（`memory_export` 缺少 `file_path` 时返回 `soul` 文本；`memory_import` 的 `file_path` 与 `soul` 二选一）；
+- 安全边界：拒绝 `__proto__` / `constructor` / `prototype` 键、重复 id、非 JSON 值、坏格式与不支持版本；导出/导入要求 store 已加载；`replace` 后召回缓存失效。
+
+## Dynamics / Generalization 评测（2026-12-24）
+
+`eval/dynamics-eval.mjs`（合成 fixture + cases，可复现）补上静态召回题之外的 **状态更新 / 冲突 / 跨会话迁移** 维度：
+
+- 归档层：4 组「旧事实 → 新事实」更新题（居住城市、工作、早餐饮品、依赖工具）+ 2 组经验迁移题（near / far）；
+- 记忆卡层：手动 supersede 2 组、迁移 2 组、自动提炼遇同 `fact_key` 新值 1 组；
+- 当前基线（2026-12-24）：`update_hit@3 = 4/4`，但 `stale_answer = 2/4`（旧事实排在新事实前）、`update_answer_hit = 1/4`；手动 supersede 2/2 通过；**自动提炼同 `fact_key` 新值被当重复跳过，旧卡仍 valid**（`autoSuperseded=false`）；
+- `--strict` 当前失败（退出码 1），失败项与 P1-1 修复建议见 [`eval/DYNAMICS-RESULTS.md`](eval/DYNAMICS-RESULTS.md)。真实快照只做只读统计（38/699 用户轮次含更新线索，5.44%），未输出原文。
