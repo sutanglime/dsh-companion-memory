@@ -47,3 +47,9 @@ node eval\recall-eval.mjs "E:\ProgramData\DSH WorkTable\companion-memory\eval-sn
 - [ ] 语义向量通道（需要可用的 embedding 服务）
 - [ ] 反例集替换 `hello world`（归档里出现过）
 - [ ] 混合检索后重新校准 minScore / minCoverage / rare 门控
+
+## P0-2 扩容后基线（2026-12-24）
+
+- 评测集：34 关键词题 + 34 改写题（paraphrase.json）+ 14 反例。
+- BM25（v0.3.1 门控）基线：accepted 19/34；items 19/34；candidates 34/34；top3 32/34；反例误收 0/14。
+- 同时新增 18 个话题（CSP/手机价格/工位坐标/排产/课程报名/npm token 等）的改写题。

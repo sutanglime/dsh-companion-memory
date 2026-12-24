@@ -12,6 +12,7 @@ import path from 'node:path'
 
 import { deriveTurnEntry } from './lib/archive.js'
 import { ArchiveIndex } from './lib/archive-index.js'
+import { buildExtractionRecord, collectUnprocessed, findDuplicateCard, parseExtractedCards, runExtraction, validateExtractedCards } from './lib/extract.js'
 import { VectorIndex } from './lib/vector-index.js'
 import {
   ARCHIVE_INDEX_DEFAULTS,
@@ -611,6 +612,97 @@ await check('VectorIndex 缓存可落盘并重载', async () => {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 })
+await check('自动提炼：collectUnprocessed 按 watermark 过滤并限量', () => {
+  const entries = [
+    { id: 'a#1', session_id: 'a', seq: 1, text: '一' },
+    { id: 'a#2', session_id: 'a', seq: 2, text: '二' },
+    { id: 'b#5', session_id: 'b', seq: 5, text: '三' },
+    { id: 'a#3', session_id: 'a', seq: 3, text: '' },
+  ]
+  const out = collectUnprocessed(entries, { a: 1 }, 10)
+  assert.deepEqual(out.map((e) => e.id), ['a#2', 'b#5'])
+  assert.deepEqual(collectUnprocessed(entries, { a: 1 }, 1).map((e) => e.id), ['b#5'])
+})
+await check('自动提炼：parseExtractedCards 解析并清洗字段', () => {
+  const text = '说明\\n```json\\n[{"summary":"市民喜欢米饭","source_excerpt":"我喜欢米饭","source_id":"a#2","types":["preference","bogus"],"fact_key":"user.likes.rice","topic_id":"food","people":["小明"]},{"summary":""}]\\n```'
+  const cards = parseExtractedCards(text, 8)
+  assert.equal(cards.length, 1)
+  assert.equal(cards[0].summary, '市民喜欢米饭')
+  assert.deepEqual(cards[0].types, ['preference'])
+  assert.equal(cards[0].fact_key, 'user.likes.rice')
+  assert.equal(cards[0].topic_id, 'food')
+  assert.equal(cards[0].people[0], '小明')
+  assert.deepEqual(parseExtractedCards('没有卡片', 8), [])
+})
+await check('自动提炼：validateExtractedCards 只保留出处可核验的卡片', () => {
+  const entries = [{ id: 'a#2', text: '我喜欢米饭和面条' }]
+  const ok = validateExtractedCards([{ summary: 's', source_excerpt: '我喜欢米饭', source_id: 'a#2', types: ['fact'] }], entries)
+  assert.equal(ok.length, 1)
+  const bad = validateExtractedCards([{ summary: 's', source_excerpt: '他喜欢汉堡', source_id: 'a#2', types: ['fact'] }], entries)
+  assert.equal(bad.length, 0)
+  const wrongId = validateExtractedCards([{ summary: 's', source_excerpt: '我喜欢米饭', source_id: 'nope#1', types: ['fact'] }], entries)
+  assert.equal(wrongId.length, 1)
+  assert.equal(wrongId[0].source_id, 'a#2')
+})
+await check('自动提炼：去重检测（fact_key 相同或摘要相似）', () => {
+  const records = [{ id: 'r1', status: 'valid', fact_key: 'user.likes.rice', summary: '用户喜欢吃米饭' }]
+  assert.ok(findDuplicateCard({ fact_key: 'user.likes.rice', summary: '完全不同' }, records))
+  assert.ok(findDuplicateCard({ fact_key: '', summary: '用户喜欢吃米饭' }, records))
+  assert.equal(findDuplicateCard({ fact_key: 'user.city', summary: '用户住在武汉' }, records), undefined)
+})
+await check('自动提炼：buildExtractionRecord 生成带来源与 facets 的记忆卡', () => {
+  const config = resolveConfig({})
+  const store = { has: () => false }
+  const card = {
+    summary: '主人喜欢在武汉吃热干面', source_excerpt: '我喜欢武汉的热干面', source_id: 'a#2',
+    types: ['preference'], fact_key: 'user.likes.hotdry', topic_id: 'food',
+    people: ['主人'], places: ['武汉'], objects: ['热干面'], topics: ['饮食'],
+    occurred_start: '2026-12-24', occurred_precision: 'day',
+  }
+  const source = { id: 'a#2', text: '我喜欢武汉的热干面', speaker: 'user', at: '2026-12-24T00:00:00Z' }
+  const rec = buildExtractionRecord(store, card, source, config, Date.now())
+  assert.ok(rec.id.startsWith('m-'))
+  assert.equal(rec.status, 'valid')
+  assert.equal(rec.tier, 'hot')
+  assert.equal(rec.fact_key, 'user.likes.hotdry')
+  assert.equal(rec.source_refs[0].event_id, 'a#2')
+  assert.equal(rec.source_refs[0].excerpt, '我喜欢武汉的热干面')
+  assert.deepEqual(rec.facets.places, [{ name: '武汉' }])
+  assert.equal(rec.facets.occurred_time.precision, 'day')
+  assert.equal(typeof rec.heat, 'number')
+  assert.equal(rec.origin, 'auto-extract')
+})
+
+await check('自动提炼：runExtraction 走通 LLM → 记忆卡 → watermark', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-extract-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    const config = resolveConfig({ extract: { enabled: true, minEntries: 1 } })
+    const index = new ArchiveIndex(config.archiveIndex)
+    index.addEntry({ kind: 'turn', session_id: 'sx', seq: 1, at: '2026-12-24T00:00:00.000Z', speaker: 'user', text: '我喜欢武汉的热干面', system_context: false })
+    const payload = JSON.stringify([{ summary: '主人喜欢武汉热干面', source_excerpt: '我喜欢武汉的热干面', source_id: 'sx#1', types: ['preference'], fact_key: 'user.likes.hotdry', topic_id: 'food', places: ['武汉'] }])
+    const fakeCtx = {
+      get(name) {
+        if (name === 'llm') return { async *stream() { yield { type: 'text-delta', index: 0, text: payload }; yield { type: 'finish', reason: { kind: 'stop' } } } }
+        if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'test', model: 'test-model' }) }
+        return undefined
+      },
+    }
+    const result = await runExtraction({ ctx: fakeCtx, store, config, archiveIndex: index })
+    assert.equal(result.ok, true)
+    assert.equal(result.created, 1)
+    assert.equal(store.size(), 1)
+    const rec = store.list()[0]
+    assert.equal(rec.summary, '主人喜欢武汉热干面')
+    assert.equal(rec.origin, 'auto-extract')
+    assert.equal(store.state.extract_watermark.sx, 1)
+    const again = await runExtraction({ ctx: fakeCtx, store, config, archiveIndex: index, force: true })
+    assert.equal(again.ok, true)
+    assert.equal(again.skipped, 'nothing')
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) }
+})
+
 console.log('')
 console.log(`自检结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) {
@@ -619,3 +711,4 @@ if (failed > 0) {
   process.exit(1)
 }
 console.log('全部通过 ✅')
+

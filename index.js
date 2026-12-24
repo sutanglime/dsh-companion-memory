@@ -11,6 +11,7 @@ import { buildSnapshot, estimateTokens, lifecyclePass, resolveConfig } from './l
 import { CONTEXT_ORDER, POLICY_SECTION_NAME, SNAPSHOT_CONTEXT_NAME, SECTION_ORDER, policyText, renderSnapshotText } from './lib/render.js'
 import { MemoryStore, resolveDataDir } from './lib/store.js'
 import { registerMemoryTools } from './lib/tools.js'
+import { runExtraction } from './lib/extract.js'
 
 export const name = 'companion-memory'
 export const inject = ['tools']
@@ -99,6 +100,31 @@ export async function apply(ctx, config) {
     }
   }
 
+  let extracting = false
+  let lastExtractAttempt = 0
+
+  /** 后台触发一次自动记忆卡提炼（受 enabled / 冷却 / 最小条数约束）。 */
+  const maybeExtract = (force = false) => {
+    const cfg = resolved.extract
+    if (!cfg || !cfg.enabled) return
+    if (extracting) return
+    const now = Date.now()
+    if (!force && now - lastExtractAttempt < (cfg.cooldownMs ?? 600000)) return
+    extracting = true
+    lastExtractAttempt = now
+    void runExtraction({ ctx, store, config: resolved, archiveIndex, force })
+      .then((result) => {
+        if (result && result.ok && result.created > 0) {
+          warn(ctx, `dsh-companion-memory: 自动提炼写入 ${result.created} 条记忆卡（处理 ${result.entries} 条归档）`)
+        } else if (result && result.error) {
+          warn(ctx, `dsh-companion-memory: 自动提炼未执行：${result.error}`)
+        }
+      })
+      .catch((error) => warn(ctx, `dsh-companion-memory: 自动提炼失败：${error && error.message ? error.message : String(error)}`))
+      .finally(() => {
+        extracting = false
+      })
+  }
   let archiveQueue = Promise.resolve()
   const archiveWatermark = (sessionId) => (store.state.archive_watermarks ?? {})[sessionId] ?? -1
 
@@ -114,6 +140,7 @@ export async function apply(ctx, config) {
         store.state.archive_watermarks = { ...(store.state.archive_watermarks ?? {}), [entry.session_id]: entry.seq }
         await store.saveState()
         archiveIndex.addEntry(entry)
+        maybeExtract(false)
         return entry
       })
       .catch((error) => {
@@ -176,6 +203,7 @@ export async function apply(ctx, config) {
       }
     }
     await store.saveState()
+    maybeExtract(false)
     return { ok: true, sessionsScanned: records.length, sessionsArchived, turnsArchived: archived, unreadableSessions: unreadable }
   }
 
@@ -215,7 +243,16 @@ export async function apply(ctx, config) {
     purge: (options) => purgeArchiveRange(options),
   }
 
-  registerMemoryTools(ctx, { store, config: resolved, runLifecycle, recallState, archive: archiveApi, archiveIndex, vectorIndex })
+  registerMemoryTools(ctx, {
+    store,
+    config: resolved,
+    runLifecycle,
+    recallState,
+    archive: archiveApi,
+    archiveIndex,
+    vectorIndex,
+    extract: (options = {}) => runExtraction({ ctx, store, config: resolved, archiveIndex, force: options.force === true }),
+  })
 
   // 全自动对话归档：订阅提交后的事件流，只取对话轮次。
   const cursors = new Map()

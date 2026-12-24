@@ -45,7 +45,7 @@ jobs:
           }).catch((error) => { console.error(error); process.exit(1) });
           "
 
-      - name: 自检（45 项固定用例）
+      - name: 自检（51 项固定用例）
         run: node selfcheck.mjs
 
       - name: 隐私闸：确认本地记忆数据未被跟踪

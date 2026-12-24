@@ -95,6 +95,27 @@ archiveIndex:
 - 评测（`eval/VECTOR-RESULTS.md`）：关键词题 top3 15/16、改写题 top3 11/16、反例 1/6 误收；
   补同义召回，但不替代 BM25。
 
+## 自动记忆卡提炼（v0.4.0 起）
+
+`records.json` 过去是空的，召回依赖归档原文。`extract` 开启后，会用当前模型从**新归档轮次**里自动提炼记忆卡：
+
+- 触发：每写入一轮归档后检查；新归档 ≥ `minEntries`（默认 8）且距上次 ≥ `cooldownMs`（默认 10 分钟）才跑一次；
+- **出处可核验**：`source_excerpt` 必须能在对应归档条目里逐字找到，否则丢弃；
+- 去重：`fact_key` 相同或摘要词法相似度 ≥ 0.72 的跳过；
+- 成功后才推进 `extract_watermark`（按会话记录 seq）；失败不推进，下次重试；
+- 失败静默降级（只写日志），不影响正常对话。
+
+```yaml
+extract:
+  enabled: true
+  minEntries: 8
+  cooldownMs: 600000
+  maxCards: 8
+  provider: ''   # 留空 = 用当前默认模型（agentDefaultModel）
+  model: ''
+```
+
+工具 `memory_extract` 可手动触发（`force: true` 忽略条数门槛）。
 ## 注入
 
 每轮把**连续性状态 + 固定事实 + 相关活跃记忆**作为一个动态上下文块注入，
