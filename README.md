@@ -148,3 +148,7 @@ archive.jsonl  原文归档（追加写）
   估算并留有余量，不是硬保证。
 - `system_context` 标记是**启发式**（按已知的注入标题前缀匹配），已随条目写入归档，
   方便后续核对与改进。
+
+---
+
+开发路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)（P0 → P3）。
