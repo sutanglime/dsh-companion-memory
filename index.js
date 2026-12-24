@@ -6,6 +6,7 @@
  */
 import { advanceCursor, deriveTurnEntry, fillCursor } from './lib/archive.js'
 import { ArchiveIndex } from './lib/archive-index.js'
+import { VectorIndex } from './lib/vector-index.js'
 import { buildSnapshot, estimateTokens, lifecyclePass, resolveConfig } from './lib/engine.js'
 import { CONTEXT_ORDER, POLICY_SECTION_NAME, SNAPSHOT_CONTEXT_NAME, SECTION_ORDER, policyText, renderSnapshotText } from './lib/render.js'
 import { MemoryStore, resolveDataDir } from './lib/store.js'
@@ -37,6 +38,9 @@ export async function apply(ctx, config) {
   }
 
   const archiveIndex = new ArchiveIndex(resolved.archiveIndex)
+  const vectorConfig = resolved.archiveIndex.vector
+  const vectorIndex =
+    resolved.archiveIndex.enabled && vectorConfig && vectorConfig.enabled ? new VectorIndex(vectorConfig, { dataDir }) : null
   const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] }
   let lastLifecycleAt = 0
   let persistQueue = Promise.resolve()
@@ -211,7 +215,7 @@ export async function apply(ctx, config) {
     purge: (options) => purgeArchiveRange(options),
   }
 
-  registerMemoryTools(ctx, { store, config: resolved, runLifecycle, recallState, archive: archiveApi, archiveIndex })
+  registerMemoryTools(ctx, { store, config: resolved, runLifecycle, recallState, archive: archiveApi, archiveIndex, vectorIndex })
 
   // 全自动对话归档：订阅提交后的事件流，只取对话轮次。
   const cursors = new Map()
@@ -274,6 +278,7 @@ export async function apply(ctx, config) {
     () => () => {
       void persist()
       void archiveQueue
+      if (vectorIndex) void vectorIndex.close()
     },
     'companion-memory: flush',
   )

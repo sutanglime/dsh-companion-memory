@@ -12,7 +12,9 @@ import path from 'node:path'
 
 import { deriveTurnEntry } from './lib/archive.js'
 import { ArchiveIndex } from './lib/archive-index.js'
+import { VectorIndex } from './lib/vector-index.js'
 import {
+  ARCHIVE_INDEX_DEFAULTS,
   buildSnapshot,
   computeHeat,
   estimateTokens,
@@ -543,6 +545,72 @@ try {
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 }
 
+await check('向量门控：纯中文线索被向量放行，原词法门控仍拒绝', () => {
+  const index = new ArchiveIndex({
+    vector: { ...ARCHIVE_INDEX_DEFAULTS.vector, enabled: true, minCosine: 0.5 },
+  })
+  index.addEntry(turn({ session_id: 'a', seq: 1, text: '在西安买了胶片相机', speaker: 'user' }))
+  index.addEntry(turn({ session_id: 'b', seq: 1, text: '今天天气不错', speaker: 'user' }))
+  index.setVectors(
+    new Map([
+      ['a#1', Float32Array.from([1, 0])],
+      ['b#1', Float32Array.from([0, 1])],
+    ]),
+  )
+  const plain = index.search('在西安买的相机', 3)
+  assert.equal(plain.accepted, false, '没有向量时沿用旧门控：纯中文不成已定位')
+  const withVec = index.search('在西安买的相机', 3, { queryVector: Float32Array.from([1, 0]) })
+  assert.equal(withVec.accepted, true)
+  assert.equal(withVec.acceptedBy, 'vector')
+  assert.equal(withVec.items[0].id, 'a#1')
+  assert.ok(withVec.vectorMax > 0.99)
+})
+await check('向量余弦低于阈值时不放行', () => {
+  const index = new ArchiveIndex({
+    vector: { ...ARCHIVE_INDEX_DEFAULTS.vector, enabled: true, minCosine: 0.9 },
+  })
+  index.addEntry(turn({ session_id: 'a', seq: 1, text: '在西安买了胶片相机', speaker: 'user' }))
+  index.setVectors(new Map([['a#1', Float32Array.from([1, 0])]]))
+  const r = index.search('在西安买的相机', 3, { queryVector: Float32Array.from([0.6, 0.8]) })
+  assert.equal(r.accepted, false)
+  assert.equal(r.items.length, 0)
+})
+await check('RRF 融合：向量和 BM25 都靠前的条目排在只靠一边的前面', () => {
+  const index = new ArchiveIndex({
+    vector: { ...ARCHIVE_INDEX_DEFAULTS.vector, enabled: true, minCosine: 0.2 },
+  })
+  index.addEntry(turn({ session_id: 'a', seq: 1, text: '插件 插件 说明 alpha', speaker: 'user' }))
+  index.addEntry(turn({ session_id: 'b', seq: 1, text: 'alpha 内容', speaker: 'user' }))
+  index.addEntry(turn({ session_id: 'c', seq: 1, text: '完全无关', speaker: 'user' }))
+  index.setVectors(
+    new Map([
+      ['a#1', Float32Array.from([1, 0])],
+      ['b#1', Float32Array.from([0.8, 0.6])],
+      ['c#1', Float32Array.from([0, 1])],
+    ]),
+  )
+  const r = index.search('alpha', 3, { queryVector: Float32Array.from([1, 0]) })
+  assert.equal(r.accepted, true)
+  assert.equal(r.items[0].id, 'a#1')
+})
+await check('VectorIndex 缓存可落盘并重载', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-vec-'))
+  try {
+    const a = new VectorIndex({ model: 'test-model' }, { dataDir: dir })
+    a.loaded = true
+    a.dim = 2
+    a.vectors.set('a#1', Float32Array.from([1, 0]))
+    a.vectors.set('b#1', Float32Array.from([0, 1]))
+    await a.save()
+    const b = new VectorIndex({ model: 'test-model' }, { dataDir: dir })
+    await b.load()
+    assert.equal(b.vectors.size, 2)
+    assert.deepEqual([...b.vectors.get('a#1')], [1, 0])
+    assert.deepEqual([...b.vectors.get('b#1')], [0, 1])
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
 console.log('')
 console.log(`自检结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) {

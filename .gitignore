@@ -19,3 +19,12 @@ archive.jsonl
 records.json
 state.json
 *.tmp
+
+# 评测临时向量缓存
+eval/.vector-cache/
+# 评测用的真实语料（含个人对话线索与原文快照），绝不入仓
+eval/cases.json
+eval/paraphrase.json
+eval/bm25-rankings.json
+eval/bm25-paraphrase.json
+eval-snapshot-*.jsonl

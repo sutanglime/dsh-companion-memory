@@ -69,6 +69,32 @@
 实测（1419 条对话轮次）：首次建索引约 33 ms，单次查询 0.1–8 ms。
 词法检索的固有短板见下方「已知边界」。
 
+## 语义向量通道（可选，v0.4.0 起）
+
+默认关闭；开启后归档检索从纯 BM25 变成 **BM25 + 向量余弦的 RRF 融合**，
+门控也从「必须命中稀有拉丁词」放宽为「原门控 或 向量最高余弦 ≥ `minCosine`」——
+纯中文线索终于也能被判定为已定位。
+
+```yaml
+archiveIndex:
+  vector:
+    enabled: true
+    provider: python            # python（本地 fastembed 侧车）或 http（OpenAI 兼容 /embeddings）
+    model: BAAI/bge-small-zh-v1.5
+    python: 'C:\path\to\python.exe'   # 装了 fastembed 的 Python
+    cacheDir: 'C:\path\to\fastembed_cache'   # 可选
+    minCosine: 0.56
+    rrfK: 60
+```
+
+- 本地提供方：`pip install fastembed onnxruntime`，插件会常驻拉起 `scripts/embed_worker.py`；
+  模型首次会下载（可设 `env: { HF_ENDPOINT: 'https://hf-mirror.com' }`）。
+- 向量缓存落 `dataDir/vectors-<model>.bin`（派生数据，删掉会自动重建；只给新条目算增量）。
+- **失败即降级**：没配置、Python 没装、模型下载失败，都退回纯 BM25，不影响其他功能。
+- 实测（i7-14700HX / CPU / 1824 条）：全量 15s、单条查询 1.7ms、内存 ~300MB、512 维。
+- 评测（`eval/VECTOR-RESULTS.md`）：关键词题 top3 15/16、改写题 top3 11/16、反例 1/6 误收；
+  补同义召回，但不替代 BM25。
+
 ## 注入
 
 每轮把**连续性状态 + 固定事实 + 相关活跃记忆**作为一个动态上下文块注入，
@@ -114,9 +140,9 @@ archive.jsonl  原文归档（追加写）
 - **删除只覆盖本插件副本**：`archive.jsonl` 里的条目可以按你的要求清掉，
   但 DSH 自己的会话日志由 harness 的保留策略管理，本插件无法删除，也不应声称已删除。
 - **回填默认关闭**（`backfillOnStart: false`）：首次回填会一次性写入大量历史，建议手动执行。
-- **无向量模型**：`S`（语义相似度）由**词法相似度**在本地替代，
-  属于方案里的 `fallback` 降级模式（禁止混用不同空间的分数）。
-  配置了 embedding 模型后才应切回 `0.65*S + ...` 的真实向量排序。
+- **向量通道可选，默认关闭**：`archiveIndex.vector` 开启后归档检索是 BM25 + bge-small-zh-v1.5 的 RRF 融合；
+  记忆卡本身的 `S`（语义相似度）仍由词法相似度在本地替代（`fallback` 降级模式，禁止混用不同空间的分数）。
+  实测见 `eval/VECTOR-RESULTS.md`；它补同义召回，但不替代 BM25。没配置或启动失败时退回纯 BM25。
 - **热度权重未经真实对话校准**：上游明确说明这是工程初值，不是心理学规律。
 - `token_counter_mode` 为 `estimated`：中文按 1 字≈1 token、拉丁字符 ≈4 字符 1 token
   估算并留有余量，不是硬保证。
