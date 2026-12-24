@@ -68,7 +68,7 @@ jobs:
 
       - name: 发布到 npm（OIDC，无 token）
         if: steps.version.outputs.published == 'false'
-        run: npm publish --access public
+        run: npm publish --access public --loglevel verbose
 
       - name: 发布后校验
         if: steps.version.outputs.published == 'false'
