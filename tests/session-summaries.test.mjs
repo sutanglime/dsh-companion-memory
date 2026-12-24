@@ -39,13 +39,13 @@ const turn = (session_id, seq, minute, speaker, text, extra = {}) => ({
   ...extra,
 })
 
-// 会话 A：明日方舟（原始归档形状，含重复、注入上下文、记忆卡、系统消息、空正文、空 session）
+// 会话 A：星图观测（原始归档形状，含重复、注入上下文、记忆卡、系统消息、空正文、空 session）
 const arkEntries = [
   turn('s-ark', 3, 5, 'user', 'Click 偶尔会失效，截图确认一下坐标换算，图坐标乘 1.4815。'),
-  turn('s-ark', 1, 0, 'user', '我想把明日方舟的编队整理一下，顺便看看干员页面。'),
+  turn('s-ark', 1, 0, 'user', '我想把星图观测的排程整理一下，顺便看看望远镜页面。'),
   turn('s-ark', 4, 6, 'assistant', '要注意主界面布局会漂，不要硬编码坐标。'),
-  turn('s-ark', 2, 1, 'assistant', '好的，先打开编队界面，再核对干员列表。'),
-  turn('s-ark', 1, 0, 'user', '我想把明日方舟的编队整理一下，顺便看看干员页面。'),
+  turn('s-ark', 2, 1, 'assistant', '好的，先打开排程界面，再核对望远镜列表。'),
+  turn('s-ark', 1, 0, 'user', '我想把星图观测的排程整理一下，顺便看看望远镜页面。'),
   turn('s-ark', 99, 7, 'user', 'Current runtime context. Time sampled while preparing turn 1.'),
   { kind: 'turn', session_id: 's-ark', seq: 98, at: AT(7), speaker: 'user', text: '【陪伴记忆快照】估算预算 1600 tokens', system_context: true },
   { kind: 'memory', session_id: 's-ark', seq: 100, at: AT(7), speaker: 'user', text: '偏好：喜欢米饭' },
@@ -69,49 +69,49 @@ const weatherEntries = [
 
 const allEntries = [...arkEntries, ...npmEntries, ...weatherEntries]
 
-// 长综合会话：120 条日常闲聊（人家/主人/dsh/npm/插件 高频）+ 20 条民宿发票话题 + 20 条明日方舟话题。
-// 不切窗时全局词频被日常词占据；按 20 条切窗后，话题窗口（index 6=民宿发票、index 7=明日方舟）各自独立。
+// 长综合会话：120 条日常闲聊（助手/用户/dsh/npm/插件 高频）+ 20 条超市小票话题 + 20 条星图观测话题。
+// 不切窗时全局词频被日常词占据；按 20 条切窗后，话题窗口（index 6=超市小票、index 7=星图观测）各自独立。
 const longGenericTexts = [
-  ['user', '主人今天让人家装 dsh 插件，npm 安装一直报错。'],
-  ['assistant', '人家先看 npm 日志，dsh 插件依赖没装好。'],
+  ['user', '用户今天让助手装 dsh 插件，npm 安装一直报错。'],
+  ['assistant', '助手先看 npm 日志，dsh 插件依赖没装好。'],
   ['user', '插件 10 20 true false end_if __ my_var 1.4815 再试一次。'],
-  ['assistant', '主人别急，人家把 npm 缓存清掉再装插件。'],
-  ['user', 'dsh 插件还是要用 npm 安装，人家再跑一遍。'],
+  ['assistant', '用户别急，助手把 npm 缓存清掉再装插件。'],
+  ['user', 'dsh 插件还是要用 npm 安装，助手再跑一遍。'],
   ['assistant', 'npm 安装完了，dsh 插件可以加载了。'],
-  ['user', '主人检查一下 dsh 插件状态。'],
-  ['assistant', '人家看过插件状态，dsh 加载正常。'],
+  ['user', '用户检查一下 dsh 插件状态。'],
+  ['assistant', '助手看过插件状态，dsh 加载正常。'],
   ['user', 'npm 和 dsh 插件先这样。'],
-  ['assistant', '人家记下了，dsh 插件靠 npm 安装。'],
-  ['user', '主人还有别的插件要装吗？'],
-  ['assistant', '人家随时可以帮主人装 dsh 插件。'],
+  ['assistant', '助手记下了，dsh 插件靠 npm 安装。'],
+  ['user', '用户还有别的插件要装吗？'],
+  ['assistant', '助手随时可以帮用户装 dsh 插件。'],
 ]
 const longInvoiceTexts = [
-  ['user', '上次那家民宿的订单要开发票，抬头和税号我发你了。'],
-  ['assistant', '好的，民宿发票按住宿费开，报销需要订单号和支付凭证。'],
-  ['user', '民宿发票金额是 1280 元，报销单怎么填？'],
-  ['assistant', '报销单填住宿费，附上民宿发票和订单截图就行。'],
-  ['user', '发票抬头写公司名，税号 1234567890 别写错。'],
-  ['assistant', '已核对民宿发票抬头和税号，报销材料齐了。'],
-  ['user', '民宿订单打印出来，和发票一起交给财务。'],
-  ['assistant', '报销流程是先提交民宿发票，再等财务审核。'],
-  ['user', '财务说民宿发票备注要写住宿日期。'],
-  ['assistant', '补上住宿日期后重新提交报销。'],
-  ['user', '报销通过了吗？民宿发票别再出问题。'],
-  ['assistant', '报销通过了，民宿发票已经归档。'],
+  ['user', '上次那家超市的订单要开小票，抬头和税号我发你了。'],
+  ['assistant', '好的，超市小票按购物费开，记账需要订单号和支付凭证。'],
+  ['user', '超市小票金额是 1280 元，记账单怎么填？'],
+  ['assistant', '记账单填购物费，附上超市小票和订单截图就行。'],
+  ['user', '小票抬头写公司名，税号 1234567890 别写错。'],
+  ['assistant', '已核对超市小票抬头和税号，记账材料齐了。'],
+  ['user', '超市订单打印出来，和小票一起交给会计。'],
+  ['assistant', '记账流程是先提交超市小票，再等会计审核。'],
+  ['user', '会计说超市小票备注要写购物日期。'],
+  ['assistant', '补上购物日期后重新提交记账。'],
+  ['user', '记账通过了吗？超市小票别再出问题。'],
+  ['assistant', '记账通过了，超市小票已经归档。'],
 ]
 const longArkTexts = [
-  ['user', '明日方舟的干员编队要重新整理，先看编队界面。'],
-  ['assistant', '干员列表里先把编队换好，再看关卡。'],
-  ['user', '明日方舟这个关卡编队怎么配？'],
-  ['assistant', '编队带两个近卫干员，关卡会好打很多。'],
-  ['user', '干员练度不够，编队要不要换人？'],
-  ['assistant', '先练干员等级，再调整明日方舟编队。'],
-  ['user', '编队保存好了，明日方舟关卡再试一次。'],
-  ['assistant', '这次编队干员站位靠后，关卡稳一点。'],
-  ['user', '干员技能等级也要练，编队才强。'],
-  ['assistant', '明日方舟编队和干员练度一起提升。'],
-  ['user', '今天就到这里，编队明天再打关卡。'],
-  ['assistant', '好的主人，明日方舟编队已经记下。'],
+  ['user', '星图观测的望远镜排程要重新整理，先看排程界面。'],
+  ['assistant', '望远镜列表里先把排程换好，再看目标。'],
+  ['user', '星图观测这个目标排程怎么配？'],
+  ['assistant', '排程带两个近卫望远镜，目标会好打很多。'],
+  ['user', '望远镜练度不够，排程要不要换人？'],
+  ['assistant', '先练望远镜等级，再调整星图观测排程。'],
+  ['user', '排程保存好了，星图观测目标再试一次。'],
+  ['assistant', '这次排程望远镜站位靠后，目标稳一点。'],
+  ['user', '望远镜技能等级也要练，排程才强。'],
+  ['assistant', '星图观测排程和望远镜练度一起提升。'],
+  ['user', '今天就到这里，排程明天再打目标。'],
+  ['assistant', '好的用户，星图观测排程已经记下。'],
 ]
 const fillRows = (rows, count) => Array.from({ length: count }, (_, i) => rows[i % rows.length])
 const longEntries = []
@@ -123,17 +123,17 @@ const longEntries = []
   for (const [speaker, text] of fillRows(longArkTexts, 20)) longEntries.push(turn('s-main', seq++, minute++, speaker, text))
 }
 const otherTopicEntries = [
-  turn('s-other', 1, -50, 'user', '民宿的发票要开公司抬头，报销需要税号。'),
-  turn('s-other', 2, -49, 'assistant', '民宿发票开好以后，报销单附上订单截图。'),
-  turn('s-other', 3, -48, 'user', '民宿报销多久到账？发票记得留好。'),
-  turn('s-other', 4, -47, 'assistant', '财务审核完民宿发票，报销一般三天到账。'),
+  turn('s-other', 1, -50, 'user', '超市的小票要开公司抬头，记账需要税号。'),
+  turn('s-other', 2, -49, 'assistant', '超市小票开好以后，记账单附上订单截图。'),
+  turn('s-other', 3, -48, 'user', '超市记账多久到账？小票记得留好。'),
+  turn('s-other', 4, -47, 'assistant', '会计审核完超市小票，记账一般三天到账。'),
 ]
 
 // 合成摘要对象（用于屏蔽具体分词差异的匹配/路由测试）
 const siliconSummary = {
   session_id: 's-silicon',
-  summary: '讨论硅基流动的 api 插件配置和报错处理。',
-  keys: ['硅基', '流动', 'api', '插件', '配置'],
+  summary: '讨论星云平台的 api 插件配置和报错处理。',
+  keys: ['星云', '平台', 'api', '插件', '配置'],
   first_at: AT(9),
   last_at: AT(10),
   turn_count: 4,
@@ -218,11 +218,11 @@ await group('buildSessionSummary：摘要、关键词、时间、来源与注入
   assert.equal(summary.first_at, AT(0))
   assert.equal(summary.last_at, AT(6))
   assert.ok(summary.summary.length > 0 && summary.summary.length <= SUMMARY_DEFAULTS.summaryMaxChars)
-  assert.ok(summary.summary.includes('明日方舟'))
-  assert.ok(summary.summary.includes('编队'))
+  assert.ok(summary.summary.includes('星图观测'))
+  assert.ok(summary.summary.includes('排程'))
   assert.ok(summary.summary.includes('助手：'))
   assert.ok(summary.keys.length >= 3 && summary.keys.length <= SUMMARY_DEFAULTS.maxKeys)
-  assert.ok(summary.keys.some((key) => key.includes('编队')), `keys=${summary.keys}`)
+  assert.ok(summary.keys.some((key) => key.includes('排程')), `keys=${summary.keys}`)
   assert.ok(summary.keys.some((key) => key.includes('坐标')), `keys=${summary.keys}`)
   for (const key of summary.keys) {
     assert.equal(typeof key, 'string')
@@ -261,7 +261,7 @@ await group('buildSessionSummary：确定性、选项裁剪与长文本上限', 
   assert.ok(shortKeys.keys.every((key) => key.length <= 3), `keys=${shortKeys.keys}`)
 
   const noAssistant = buildSessionSummary('s-ark', arkEntries, { includeAssistant: false, maxSummaryClauses: 1 })
-  assert.equal(noAssistant.summary, '我想把明日方舟的编队整理一下，顺便看看干员页面')
+  assert.equal(noAssistant.summary, '我想把星图观测的排程整理一下，顺便看看望远镜页面')
 
   const longEntries = [
     turn('s-long', 1, 0, 'user', '长'.repeat(120)),
@@ -333,16 +333,16 @@ await group('buildSessionSummaries：按 last_at 降序、maxSessions、不修�
 
 await group('scoreSessionSummary：中文按词、拉丁按整词、弱命中不 strong', () => {
   // 中文关键词整词命中：高精度证据
-  const chinese = scoreSessionSummary(siliconSummary, '硅基流动')
+  const chinese = scoreSessionSummary(siliconSummary, '星云平台')
   assert.ok(chinese.score >= 0.6 && chinese.score <= 1)
   assert.equal(chinese.phraseHit, true)
   assert.equal(chinese.strong, true)
-  assert.deepEqual([...chinese.matchedKeys].sort(), ['流动', '硅基'])
+  assert.deepEqual([...chinese.matchedKeys].sort(), ['平台', '星云'])
   assert.ok(chinese.keyCoverage > 0.5)
-  assert.ok(chinese.cueTokens.includes('硅基') && chinese.cueTokens.includes('流动'))
+  assert.ok(chinese.cueTokens.includes('星云') && chinese.cueTokens.includes('平台'))
 
   // 自然中文长句里的关键词仍能被识别
-  const natural = scoreSessionSummary(siliconSummary, '你还记得上次那个硅基流动的 api 配置吗')
+  const natural = scoreSessionSummary(siliconSummary, '你还记得上次那个星云平台的 api 配置吗')
   assert.equal(natural.strong, true)
   assert.equal(natural.phraseHit, true)
   assert.ok(natural.score >= 0.6)
@@ -365,7 +365,7 @@ await group('scoreSessionSummary：中文按词、拉丁按整词、弱命中不
   assert.deepEqual(scoreSessionSummary(siliconSummary, '量子物理和天文观测').matchedKeys, [])
   assert.equal(scoreSessionSummary(siliconSummary, '').score, 0)
   assert.equal(scoreSessionSummary(siliconSummary, '那个什么').score, 0)
-  assert.equal(scoreSessionSummary(null, '硅基流动').score, 0)
+  assert.equal(scoreSessionSummary(null, '星云平台').score, 0)
 
   // 拉丁按整词：api 命中，但不会因为 rapid 里含 api 就命中
   const latin = scoreSessionSummary(siliconSummary, '看看 API 配置')
@@ -377,7 +377,7 @@ await group('scoreSessionSummary：中文按词、拉丁按整词、弱命中不
 
   // 纯函数：不修改传入的摘要对象
   const before = JSON.stringify(siliconSummary)
-  scoreSessionSummary(siliconSummary, '硅基流动 api')
+  scoreSessionSummary(siliconSummary, '星云平台 api')
   assert.equal(JSON.stringify(siliconSummary), before)
 })
 
@@ -385,19 +385,19 @@ await group('routeSessions：强匹配放行、弱匹配只进 candidates、空�
   const summaries = [siliconSummary, weatherSummary]
   const before = JSON.stringify(summaries)
 
-  const hit = routeSessions(summaries, '硅基流动')
+  const hit = routeSessions(summaries, '星云平台')
   assert.equal(hit.accepted, true)
   assert.equal(hit.acceptedBy, 'session_summary')
   assert.equal(hit.reason, null)
   assert.equal(hit.matched.length, 1)
   assert.equal(hit.matched[0].session_id, 's-silicon')
   assert.ok(hit.matched[0].score >= 0.6)
-  assert.ok(hit.matched[0].matchedKeys.includes('硅基'))
+  assert.ok(hit.matched[0].matchedKeys.includes('星云'))
   assert.deepEqual(hit.matched[0].source_ids, siliconSummary.source_ids)
   assert.equal(hit.candidates[0].session_id, 's-silicon')
   assert.equal('source_ids' in hit.candidates[0], false)
   assert.equal(hit.candidates[0].strong, true)
-  assert.ok(hit.cueTokens.includes('硅基'))
+  assert.ok(hit.cueTokens.includes('星云'))
 
   const weak = routeSessions(summaries, '处理流程')
   assert.equal(weak.accepted, false)
@@ -424,8 +424,8 @@ await group('routeSessions：强匹配放行、弱匹配只进 candidates、空�
 
   assert.equal(routeSessions(summaries, '').reason, 'empty_cue')
   assert.equal(routeSessions(summaries, '   ').reason, 'empty_cue')
-  assert.equal(routeSessions([], '硅基流动').reason, 'no_summaries')
-  assert.equal(routeSessions(null, '硅基流动').accepted, false)
+  assert.equal(routeSessions([], '星云平台').reason, 'no_summaries')
+  assert.equal(routeSessions(null, '星云平台').accepted, false)
 
   // 纯函数：不修改摘要数组
   assert.equal(JSON.stringify(summaries), before)
@@ -460,14 +460,14 @@ await group('routeSessions：limit、排序并列打破、maxCandidates 与 minS
   assert.equal(twoCandidates.matched.length, 3)
 
   // 分数够高但低于自定义 minScore 时只进 candidates
-  const strict = routeSessions([siliconSummary], '今天的流动数据', { minScore: 0.9 })
+  const strict = routeSessions([siliconSummary], '今天的星云数据', { minScore: 0.9 })
   assert.equal(strict.accepted, false)
   assert.equal(strict.reason, 'weak_only')
   assert.deepEqual(strict.matched, [])
   assert.equal(strict.candidates.length, 1)
   assert.ok(strict.candidates[0].score >= 0.6)
   // 默认阈值下，同一线索因关键词原文出现而放行（中文同词歧义，见文件头集成建议）
-  const loose = routeSessions([siliconSummary], '今天的流动数据')
+  const loose = routeSessions([siliconSummary], '今天的星云数据')
   assert.equal(loose.accepted, true)
 })
 
@@ -492,8 +492,8 @@ await group('recallViaSessions：只返回命中会话的原文，并排除注�
   }
   assert.ok(rec.items.some((item) => item.text.includes('npm')))
 
-  // 明日方舟会话：注入上下文、记忆卡、系统提示、重复条目都不应出现在 items
-  const ark = recallViaSessions(allEntries, '明日方舟 编队 坐标', { limit: 1 })
+  // 星图观测会话：注入上下文、记忆卡、系统提示、重复条目都不应出现在 items
+  const ark = recallViaSessions(allEntries, '星图观测 排程 坐标', { limit: 1 })
   assert.equal(ark.accepted, true)
   assert.equal(ark.matched[0].session_id, 's-ark')
   assert.equal(ark.matched[0].turn_count, 4)
@@ -516,7 +516,7 @@ await group('recallViaSessions：只返回命中会话的原文，并排除注�
       1,
       0,
       'user',
-      '讨论硅基流动的 api 插件配置，顺便记录一下报错处理，还有权限、缓存、目录、版本、安装、重试。',
+      '讨论星云平台的 api 插件配置，顺便记录一下报错处理，还有权限、缓存、目录、版本、安装、重试。',
     ),
   ]
   const weakRoute = routeSessions(buildSessionSummaries(weakEntries), '处理流程')
@@ -540,7 +540,7 @@ await group('recallViaSessions：maxItemsPerSession / maxItems / maxItemChars / 
   assert.equal(perSession.items[0].session_id, 's-npm')
 
   // 多会话命中时的全局条目上限
-  const multi = recallViaSessions(allEntries, '安装 编队 天气', { limit: 3, maxItemsPerSession: 1, maxItems: 2 })
+  const multi = recallViaSessions(allEntries, '安装 排程 天气', { limit: 3, maxItemsPerSession: 1, maxItems: 2 })
   assert.equal(multi.accepted, true)
   assert.equal(multi.matched.length, 3)
   assert.equal(multi.items.length, 2)
@@ -568,8 +568,8 @@ await group('recallViaSessions：maxItemsPerSession / maxItems / maxItemChars / 
 
   // 传入已建好的摘要结果一致
   const summaries = buildSessionSummaries(allEntries)
-  const direct = recallViaSessions(allEntries, '明日方舟 编队', { limit: 2 })
-  const reused = recallViaSessions(allEntries, '明日方舟 编队', { limit: 2, summaries })
+  const direct = recallViaSessions(allEntries, '星图观测 排程', { limit: 2 })
+  const reused = recallViaSessions(allEntries, '星图观测 排程', { limit: 2, summaries })
   assert.deepEqual(reused, direct)
 
   // entries 不是数组也不抛错
@@ -649,10 +649,10 @@ await group('持久化：并发保存串行落盘、空数组 roundtrip', async 
 
 await group('数字/代码噪声过滤：纯数字、布尔/代码词、下划线标识符不进 keys 也不稀释线索', () => {
   const noise = buildSessionSummaries([
-    turn('s-noise', 1, 0, 'user', '10 20 30 1.4815 2026-01-10 true false null undefined end_if my_var __ ___ 民宿 发票 报销'),
+    turn('s-noise', 1, 0, 'user', '10 20 30 1.4815 2026-01-10 true false null undefined end_if my_var __ ___ 超市 小票 记账'),
   ])
   assert.equal(noise.length, 1)
-  assert.deepEqual(noise[0].keys, ['民宿', '发票', '报销'])
+  assert.deepEqual(noise[0].keys, ['超市', '小票', '记账'])
   for (const key of noise[0].keys) {
     assert.equal(/^\d/.test(key), false, `numeric key: ${key}`)
     assert.equal(key.includes('_'), false, `code key: ${key}`)
@@ -667,12 +667,12 @@ await group('数字/代码噪声过滤：纯数字、布尔/代码词、下划�
   assert.deepEqual(stopRoute.candidates, [])
 
   // 噪声混在真实线索里不降低命中
-  const mixedRoute = routeSessions(noise, '10 20 true 民宿 发票 报销')
+  const mixedRoute = routeSessions(noise, '10 20 true 超市 小票 记账')
   assert.equal(mixedRoute.accepted, true)
   assert.equal(mixedRoute.matched[0].session_id, 's-noise')
-  assert.ok(mixedRoute.matched[0].matchedKeys.includes('民宿'))
-  assert.ok(mixedRoute.matched[0].matchedKeys.includes('发票'))
-  assert.ok(mixedRoute.matched[0].matchedKeys.includes('报销'))
+  assert.ok(mixedRoute.matched[0].matchedKeys.includes('超市'))
+  assert.ok(mixedRoute.matched[0].matchedKeys.includes('小票'))
+  assert.ok(mixedRoute.matched[0].matchedKeys.includes('记账'))
 })
 
 await group('长会话切窗：buildWindowSummaries 划分、窗口内 keys 与噪声过滤', () => {
@@ -704,10 +704,10 @@ await group('长会话切窗：buildWindowSummaries 划分、窗口内 keys 与�
   assert.equal(ark.entry_ids[0], 's-main#141')
   assert.equal(ark.entry_ids[19], 's-main#160')
   // 具体话题进入各自窗口的 keys
-  for (const key of ['民宿', '发票', '报销']) assert.ok(invoice.keys.includes(key), `invoice keys=${invoice.keys}`)
-  for (const key of ['明日', '方舟', '干员', '编队', '关卡']) assert.ok(ark.keys.includes(key), `ark keys=${ark.keys}`)
+  for (const key of ['超市', '小票', '记账']) assert.ok(invoice.keys.includes(key), `invoice keys=${invoice.keys}`)
+  for (const key of ['星图', '观测', '望远镜', '排程', '目标']) assert.ok(ark.keys.includes(key), `ark keys=${ark.keys}`)
   // 话题窗口不被日常高频词霸占
-  for (const noiseKey of ['dsh', 'npm', '插件', '人家', '主人']) {
+  for (const noiseKey of ['dsh', 'npm', '插件', '助手', '用户']) {
     assert.equal(invoice.keys.includes(noiseKey), false, `invoice window polluted by ${noiseKey}`)
     assert.equal(ark.keys.includes(noiseKey), false, `ark window polluted by ${noiseKey}`)
   }
@@ -741,20 +741,20 @@ await group('长会话不切窗（默认）行为不变，切窗后才解决话�
   assert.deepEqual(buildSessionSummaries(longEntries, { maxEntriesPerWindow: 0 }), plain)
   // 与旧行为一致：整段摘要被日常词占据，全局 keys 没有具体话题
   assert.ok(plain[0].keys.includes('dsh') && plain[0].keys.includes('npm') && plain[0].keys.includes('插件'))
-  assert.equal(plain[0].keys.includes('民宿'), false)
-  assert.equal(plain[0].keys.includes('发票'), false)
+  assert.equal(plain[0].keys.includes('超市'), false)
+  assert.equal(plain[0].keys.includes('小票'), false)
   // 不切窗时具体话题被淹没
-  const plainRoute = routeSessions(plain, '民宿 发票 报销')
+  const plainRoute = routeSessions(plain, '超市 小票 记账')
   assert.equal(plainRoute.accepted, false)
   assert.deepEqual(plainRoute.candidates, [])
-  const plainRecall = recallViaSessions(longEntries, '民宿 发票 报销')
+  const plainRecall = recallViaSessions(longEntries, '超市 小票 记账')
   assert.equal(plainRecall.accepted, false)
   assert.deepEqual(plainRecall.items, [])
   // 传入 summaries=plain 时仍是旧行为
-  assert.equal(recallViaSessions(longEntries, '民宿 发票 报销', { summaries: plain }).accepted, false)
+  assert.equal(recallViaSessions(longEntries, '超市 小票 记账', { summaries: plain }).accepted, false)
   // 切窗后话题窗口命中
   const windows = buildWindowSummaries(longEntries, { maxEntriesPerWindow: 20 })
-  const windowRoute = routeSessions(windows, '民宿 发票 报销')
+  const windowRoute = routeSessions(windows, '超市 小票 记账')
   assert.equal(windowRoute.accepted, true)
   assert.equal(windowRoute.matched[0].window_index, 6)
   assert.ok(windowRoute.matched[0].entry_ids.includes('s-main#121'))
@@ -768,7 +768,7 @@ await group('切窗后 routeSessions 对同会话多窗口去重，limit 按会�
   assert.equal(mainWindows.length, 8)
   assert.equal(otherWindows.length, 1)
 
-  const routed = routeSessions(windows, '民宿 发票 报销', { limit: 3 })
+  const routed = routeSessions(windows, '超市 小票 记账', { limit: 3 })
   assert.equal(routed.accepted, true)
   assert.equal(routed.matched.length, 2)
   assert.deepEqual(routed.matched.map((row) => row.session_id), ['s-main', 's-other'])
@@ -791,17 +791,17 @@ await group('切窗后 routeSessions 对同会话多窗口去重，limit 按会�
   assert.equal('entry_ids' in routed.candidates[0], false)
 
   // limit 按会话计数
-  const one = routeSessions(windows, '民宿 发票 报销', { limit: 1 })
+  const one = routeSessions(windows, '超市 小票 记账', { limit: 1 })
   assert.equal(one.accepted, true)
   assert.deepEqual(one.matched.map((row) => row.session_id), ['s-main'])
   assert.equal(one.candidates.length, 2)
-  const zero = routeSessions(windows, '民宿 发票 报销', { limit: 0 })
+  const zero = routeSessions(windows, '超市 小票 记账', { limit: 0 })
   assert.equal(zero.accepted, true)
   assert.deepEqual(zero.matched, [])
   assert.equal(zero.candidates.length, 2)
 
   // 只匹配一个会话的多个窗口时也只出一条
-  const ark = routeSessions(mainWindows, '明日方舟 干员 编队 关卡', { limit: 5 })
+  const ark = routeSessions(mainWindows, '星图观测 望远镜 排程 目标', { limit: 5 })
   assert.equal(ark.accepted, true)
   assert.equal(ark.matched.length, 1)
   assert.equal(ark.matched[0].window_index, 7)
@@ -809,10 +809,10 @@ await group('切窗后 routeSessions 对同会话多窗口去重，limit 按会�
   assert.equal(ark.candidates.length, 1)
 
   // maxCandidates 在去重后截断
-  assert.equal(routeSessions(windows, '民宿 发票 报销', { maxCandidates: 1 }).candidates.length, 1)
+  assert.equal(routeSessions(windows, '超市 小票 记账', { maxCandidates: 1 }).candidates.length, 1)
   // 非窗口摘要路由时输出不带窗口字段（旧形状不变）
   const plain = buildSessionSummaries(mixedEntries)
-  const plainRoute = routeSessions(plain, '民宿 发票 报销')
+  const plainRoute = routeSessions(plain, '超市 小票 记账')
   assert.ok(plainRoute.candidates.length >= 1)
   for (const row of [...plain, ...plainRoute.candidates]) {
     assert.equal('window_index' in row, false)
@@ -825,7 +825,7 @@ await group('切窗后 recallViaSessions 只从命中窗口取原文，id 保持
   const archiveIndex = new Map(longEntries.map((entry) => [`${entry.session_id}#${entry.seq}`, entry]))
   assert.equal(archiveIndex.size, 160)
 
-  const rec = recallViaSessions(longEntries, '民宿 发票 报销', { maxEntriesPerWindow: 20, limit: 2, maxItemsPerSession: 6 })
+  const rec = recallViaSessions(longEntries, '超市 小票 记账', { maxEntriesPerWindow: 20, limit: 2, maxItemsPerSession: 6 })
   assert.equal(rec.accepted, true)
   assert.equal(rec.matched.length, 1)
   const row = rec.matched[0]
@@ -844,10 +844,10 @@ await group('切窗后 recallViaSessions 只从命中窗口取原文，id 保持
     assert.equal(original.text, item.text)
     assert.equal(original.at, item.at)
   }
-  assert.ok(rec.items.some((item) => item.text.includes('民宿') || item.text.includes('发票')))
+  assert.ok(rec.items.some((item) => item.text.includes('超市') || item.text.includes('小票')))
 
-  // 另一个话题窗口同理：只返回明日方舟窗口（#141..#160）的原文
-  const arkRec = recallViaSessions(longEntries, '明日方舟 干员 编队 关卡', { maxEntriesPerWindow: 20, limit: 2 })
+  // 另一个话题窗口同理：只返回星图观测窗口（#141..#160）的原文
+  const arkRec = recallViaSessions(longEntries, '星图观测 望远镜 排程 目标', { maxEntriesPerWindow: 20, limit: 2 })
   assert.equal(arkRec.accepted, true)
   assert.equal(arkRec.matched[0].window_index, 7)
   assert.ok(arkRec.items.length >= 1)
@@ -856,12 +856,12 @@ await group('切窗后 recallViaSessions 只从命中窗口取原文，id 保持
 
   // 预建窗口摘要传入 summaries 选项，结果与内部切窗一致
   const windows = buildWindowSummaries(longEntries, { maxEntriesPerWindow: 20 })
-  const viaSummaries = recallViaSessions(longEntries, '民宿 发票 报销', { summaries: windows, limit: 2, maxItemsPerSession: 6 })
+  const viaSummaries = recallViaSessions(longEntries, '超市 小票 记账', { summaries: windows, limit: 2, maxItemsPerSession: 6 })
   assert.deepEqual(viaSummaries, rec)
 
   // 多会话命中：每个会话只返回各自命中窗口里的条目
   const mixedEntries = [...longEntries, ...otherTopicEntries]
-  const both = recallViaSessions(mixedEntries, '民宿 发票 报销', { maxEntriesPerWindow: 20, limit: 3 })
+  const both = recallViaSessions(mixedEntries, '超市 小票 记账', { maxEntriesPerWindow: 20, limit: 3 })
   assert.equal(both.accepted, true)
   assert.deepEqual(both.matched.map((item) => item.session_id), ['s-main', 's-other'])
   assert.ok(both.items.length >= 2)
@@ -884,7 +884,7 @@ await group('切窗后 recallViaSessions 只从命中窗口取原文，id 保持
   )
 
   // limit=1 只返回最高分会话窗口的条目
-  const oneSession = recallViaSessions(mixedEntries, '民宿 发票 报销', { maxEntriesPerWindow: 20, limit: 1 })
+  const oneSession = recallViaSessions(mixedEntries, '超市 小票 记账', { maxEntriesPerWindow: 20, limit: 1 })
   assert.ok(oneSession.items.length >= 1)
   assert.ok(oneSession.items.every((item) => item.session_id === 's-main' && item.seq >= 121 && item.seq <= 140))
 })

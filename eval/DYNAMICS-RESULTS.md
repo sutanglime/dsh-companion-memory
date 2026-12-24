@@ -1,9 +1,9 @@
-# Dynamics / Generalization 评测结果（P1-1 前置基线）
+# Dynamics / Generalization 评测结果（P1-1 修复后）
 
 日期：2026-12-24 ｜ Node v24.19.0 ｜ Windows ｜ 仓库：`dsh-companion-memory`
 
 > 本文件只记录**合成数据**的评测结果，以及真实本地快照的**只读统计**（仅数字与线索类别，不含任何真实原文）。
-> 评测只读生产代码；记忆卡测试全部在系统临时目录中进行，不改动任何真实记忆数据。
+> 评测本身不写生产代码；P1-1 的修复在 `lib/`（自动冲突 / 时间有效边 / 当前状态重排），本文件记录修复后的复测结果。
 
 ## 1. 怎么跑
 
@@ -17,7 +17,7 @@ node eval/dynamics-eval.mjs "E:\ProgramData\DSH WorkTable\companion-memory\eval-
 # 跳过真实快照
 node eval/dynamics-eval.mjs --no-snapshot
 
-# strict：指标未达目标时退出码 1（当前必然失败，失败项见第 5 节）
+# strict：指标未达目标时退出码 1（P1-1 修复后已通过）
 node eval/dynamics-eval.mjs --strict
 
 # 核心断言（18 项，全部通过）
@@ -66,18 +66,18 @@ node tests/dynamics.test.mjs
 - `generalization_hit@3`：目标条目进入 `candidates` 前 3；`generalization_answer_hit`：被放行且目标进入 `items`。
 - 记忆卡层：手动 supersede 后检查旧卡 `status=superseded`、新卡 `status=valid`、旧卡不在 `items`/`candidates`/`buildSnapshot`，新卡在 `items` 与快照中。
 
-## 3. 当前结果（真实运行数字）
+## 3. 当前结果（P1-1 修复后，真实运行数字）
 
-一次运行耗时：`index_build=0.4ms`，`archive_queries≈1.8ms`，`card_tests≈64ms`，`total≈87ms`（本机，随负载浮动）。
+一次运行耗时：`index_build≈0.9ms`，`archive_queries≈2.9ms`，`card_tests≈59ms`，`total≈63ms`（本机，随负载浮动）。
 
 ### 3.1 归档检索 · 状态更新
 
 | 用例 | candidates 前 3（旧/新/其他，分数） | newRank | oldRank | update_hit@3 | stale_ranked | accepted | stale_accepted |
 |---|---|---|---|---|---|---|---|
-| u-home | **旧** `s-home-old#1` 0.978 → **新** `s-home-new#2` 0.664 → 其他 `s-auto-city#2` 0.656 | 2 | 1 | YES | **YES** | no（rare=0, latin=0） | no |
-| u-job | **旧** `s-job-old#1` 1.000 → **旧** `s-job-old#2` 0.542 → **新** `s-job-new#2` 0.514 | 3 | 1 | YES | **YES** | no（rare=0, latin=0） | no |
-| u-pref | **新** `s-pref-new#2` 0.788 → **新** `s-pref-new#1` 0.686 → **旧** `s-pref-old#2` 0.534 | 1 | 3 | YES | no | no（latin=0） | no |
-| u-tool | **新** `s-tool-new#2` 0.828 → **旧** `s-tool-old#2` 0.769 → **旧** `s-tool-old#1` 0.691 | 1 | 2 | YES | no | **YES(bm25)** | no |
+| u-home | **新** `s-home-new#2` 0.584 → 其他 `s-auto-city#2` 0.577 → **旧** `s-home-old#1` 0.518 | 1 | 3 | YES | no | no（rare=0, latin=0） | no |
+| u-job | **新** `s-job-new#2` 0.434 → 其他 `s-pref-new#1` 0.396 → **旧** `s-job-old#1` 0.381 | 1 | 3 | YES | no | no（rare=0, latin=0） | no |
+| u-pref | **新** `s-pref-new#2` 0.611 → **新** `s-pref-new#1` 0.532 → **旧** `s-pref-old#2` 0.267 | 1 | 3 | YES | no | no（latin=0） | no |
+| u-tool | **新** `s-tool-new#2` 0.752 → **旧** `s-tool-old#2` 0.428 → **旧** `s-tool-old#1` 0.385 | 1 | 2 | YES | no | **YES(bm25)** | no |
 
 汇总：
 
@@ -85,10 +85,13 @@ node tests/dynamics.test.mjs
 |---|---|
 | update_hit@3 | **4/4 (1.000)** |
 | update_answer_hit | **1/4 (0.250)** |
-| stale_ranked | **2/4 (0.500)** |
+| stale_ranked | **0/4 (0.000)** |
 | stale_accepted | **0/4 (0.000)** |
-| **stale_answer** | **2/4 (0.500)** |
+| **stale_answer** | **0/4 (0.000)** |
 | update_accepted | **1/4 (0.250)** |
+
+> 修复点：`ArchiveIndex.search` 只在**线索明确问当前状态**（现在 / 目前 / 当前 / 如今 / 最近…，且不含当年 / 之前等历史词）时，按时间衰减对候选做重排；问旧事时仍不惩罚年代（同内容不同年代分数相同）。
+> `bestScore` / `update_answer_hit` 仍受原有 BM25 门控约束：3 条纯中文更新线索没有拉丁词，仍不会被 `accepted`；这是后续门控校准项，不是本次 strict 的门槛。
 
 ### 3.2 归档检索 · 经验迁移
 
@@ -105,7 +108,7 @@ node tests/dynamics.test.mjs
 |---|---|---|---|---|---|
 | G0 现行 rare+latin+score+cov | 1/4 | 1/4 | 0/4 | 1/2 | 1/2 |
 | G1 rare+score+cov（去 latin） | 2/4 | 2/4 | 0/4 | 1/2 | 1/2 |
-| G2 score+cov（去 rare+latin） | 4/4 | 2/4 | **2/4** | 1/2 | 1/2 |
+| G2 score+cov（去 rare+latin） | 4/4 | 4/4 | 0/4 | 1/2 | 1/2 |
 
 ### 3.4 记忆卡层 · 手动 supersede
 
@@ -114,13 +117,13 @@ node tests/dynamics.test.mjs
 | cu-home | `memory_remember(supersedes)` | superseded | valid | matched | YES | 否/否/否 | **PASS** |
 | cu-pref | `memory_forget(mode=supersede, superseded_by)` | superseded | valid | matched | YES | 否/否/否 | **PASS** |
 
-小计：**2/2 通过**。可见一旦旧卡被正确标记 `superseded`，`recallByCue`、`memory_recall` 与 `buildSnapshot` 都会立即过滤旧卡并优先返回新卡。
+小计：**2/2 通过**。
 
 ### 3.5 记忆卡层 · 经验迁移
 
 | 用例 | kind | 召回 status | 结果 |
 |---|---|---|---|
-| cg-venv-near | near | matched | **命中**（关键词/主题桥接：虚拟环境/venv/pip） |
+| cg-venv-near | near | matched | **命中**（关键词/主题桥接） |
 | cg-docs-far | far | not_found | **未命中**（纯同义改写，与卡片无词法重叠） |
 
 小计：**1/2 命中**。
@@ -129,15 +132,19 @@ node tests/dynamics.test.mjs
 
 用 mock LLM 驱动真实 `runExtraction`（`force: true`），旧卡已存在、新卡输出合法且出处可校验：
 
-| 项 | 结果 |
-|---|---|
-| runExtraction | `ok=true`，`entries=27`，`parsed=1`，`valid=1`，**`created=0`，`skipped=1`** |
-| 旧卡 | **仍为 `valid`**，没有被标记 superseded |
-| 新卡 | **未创建**（被 `findDuplicateCard` 以同 `fact_key` 去重跳过） |
-| `autoSuperseded` | **false**（`validForFact=1`，`superseded=0`） |
-| 随后按线索召回 | `status=matched`，`returnedOld=YES`，`returnedNew=no`，**`stale_after_auto=YES`** |
+| 项 | 修复前（2026-12-24 上半夜） | 修复后（当前） |
+|---|---|---|
+| runExtraction | `created=0, skipped=1` | **`created=1, skipped=0, superseded=1`** |
+| 旧卡 | 仍为 `valid` | **`superseded`**，有 `superseded_by` 与 `valid_to` |
+| 新卡 | 未创建（被同 fact_key 去重跳过） | **`valid`**，`supersedes` 指向旧卡 |
+| `autoSuperseded` | false | **true**（`validForFact=1`） |
+| 随后按线索召回 | 返回旧卡 | **返回新卡、不返回旧卡**（`stale_after_auto=no`） |
 
-结论：**自动冲突处理当前不生效**。手动 supersede 链路是通的，缺口在 `lib/extract.js` 的自动提炼层。
+结论：**自动冲突处理已生效**。主要实现：
+
+- `lib/extract.js`：对**非空稳定 `fact_key`** 的冲突，新卡写入并自动 `supersede` 旧卡（旧卡 `status='superseded'`、`tier/stage='cold'`、记录 `superseded_at/superseded_by/valid_to`）；仅词法相似（无相同 fact_key）仍按重复跳过；`types` 含 `event` 或带日期的键不自动覆盖。
+- `lib/tools.js`：`memory_remember` 新建卡时同稳定 `fact_key` 也自动失效旧卡（显式 `supersedes` 仍优先）；`memory_forget` 的 supersede 同样写 `valid_to`；`valid_from` 优先取 `occurred_start`，否则取写入时间。
+- `lib/engine.js`：提供 `isStableFactKey` / `findFactKeyConflicts` / `latestFactRecord` / `markRecordSuperseded` 共用逻辑。
 
 ### 3.7 真实快照只读统计（`eval-snapshot-2026-12-24.jsonl`，无原文输出）
 
@@ -153,56 +160,41 @@ node tests/dynamics.test.mjs
 > 线索正则（`UPDATE_CUE_PATTERNS`）是启发式，「现在…」类会包含非更新陈述，5.44% 应视为**候选上限**；
 > 上述只输出计数与类别，不输出任何原文、session id 或时间。真实快照未写入任何提交文件，仓库中也没有新增真实题集。
 
-## 4. 暴露的缺陷
+## 4. 修复后仍存在的边界
 
-1. **归档排序完全时间盲**：BM25 不读 `at`，冲突的旧/新事实同时可召回时，旧事实在 `u-home`、`u-job` 中排第 1。
-   即使线索明说「现在」，排序也无法区分哪条是当前有效状态。`u-home` 旧+新都在前 3，`u-job` 旧事实占第 1、2 位，新事实仅第 3。
-2. **默认门控把纯中文更新线索全挡了**：4 条更新题的新事实都进了 candidates 前 3，但只有含拉丁词（npm/pnpm）的 `u-tool` 被放行；
-   其余 3 条 `latin=0`，`accepted=false`，实际对话里模型拿不到「已定位」的更新答案。
-3. **只修门控不够，且会放大 stale**：G2 去掉 latin+rare 后 4/4 放行，但旧事实在前从 0/4 升到 **2/4** ——
-   排序不变时放宽门控会把旧答案直接送进 `items`。必须先有冲突/时间有效性处理，再校门控。
-4. **自动提炼不做冲突更新，旧卡永久有效**：`findDuplicateCard` 遇到同 `fact_key` 直接返回旧卡 → `runExtraction`
-   计 `skipped` 并丢弃新卡；`buildExtractionRecord` 把 `supersedes` 硬编码为 `null`；旧卡不会进入 `superseded`。
-   之后 `recallByCue` 正常返回旧卡，形成「用户已纠正、系统仍吐旧事实」。
-5. **记忆卡层只支持手动 supersede，且召回无新旧排序**：`memory_remember` 不带 `supersedes` 时，即使 `fact_key` 相同也会生成第二张 `valid` 卡
-   （`cu-*` 中我们主动走了手动路径；自动路径见缺陷 4）。`recallByCue` 只按词法分排序，没有任何「同一 fact_key 只取最新」的逻辑。
-6. **经验迁移仅支持 near transfer**：共享具体线索（pip/虚拟环境）或卡片关键词/主题桥接时能命中；
-   纯同义改写的 far transfer 在默认词法降级通道下为 0 命中（归档 candidates 为空、卡片 `not_found`）。
-   本评测未启用向量通道，far 失败属于预期中的已知边界，但说明当前 Generalization 能力局限在「有共同词」的场景。
+1. **纯中文更新线索仍被归档门控挡住**：`update_answer_hit = 1/4`、`update_accepted = 1/4`；门控仍要求拉丁/数字线索（或向量通道过线）。现在冲突与时间重排已就位，可以单独做门控校准；会话摘要层在 `memory_recall` 里是另一条受控补位通道，但它不改变本评测直接调用 `ArchiveIndex.search` 的结果。
+2. **经验迁移仅支持 near transfer**：共享具体线索（pip/虚拟环境）或卡片关键词/主题桥接时能命中；纯同义改写的 far transfer 在默认词法降级通道下为 0 命中。这是词法通道的已知边界，需要向量通道或同义改写支持。
+3. **自动冲突按 `fact_key` 精确匹配**：只有上游给出稳定、可比较的 `fact_key` 才能自动失效旧卡；如果模型换了一个键（例如 `user.city` → `user.location`），仍会生成两张 valid 卡，需要后续实体/语义冲突检测。
+4. **历史事件不自动覆盖**：`types` 含 `event` 或带日期键的卡片按历史记录对待，这是有意设计；如果用户真的更正旧事件，需要显式 `supersedes` 或 `memory_forget(mode=supersede)`。
+5. **卡片召回**：`recallByCue` 只召回 `status='valid'`；自动冲突后旧卡退出召回与快照。遗留数据里若已存在同一稳定 `fact_key` 的多张 valid 卡，本次没有做历史数据的批量清理，可在后续整理任务里处理。
 
-## 5. `--strict` 当前失败项
+## 5. `--strict` 当前结果
 
 ```
-- stale_answer 2/4 > 0
-- auto supersede 未生效（同 fact_key 新卡被去重跳过）
+=== --strict 目标全部达标 ===
+strict: PASSED
 ```
 
-（默认模式退出码 0；`--strict` 退出码 1。`tests/dynamics.test.mjs` 18 项通过、0 失败。）
+（默认模式退出码 0；`--strict` 通过时退出码 0。`tests/dynamics.test.mjs` 18 项通过、0 失败。）
 
-## 6. 对 P1-1 的建议（自动冲突 / 时间有效边）
+## 6. P1-1 实现说明与后续建议
 
-1. **自动冲突最小闭环（优先，改动量最小）**：在 `lib/extract.js` 写卡前，对 `findDuplicateCard` 命中的同 `fact_key` 旧卡做冲突更新：
-   新卡写入并设置 `supersedes: old.id`；旧卡置 `status='superseded'`、`tier='cold'`、`stage='cold'`、
-   `superseded_at`、`superseded_by`，保留历史版本不删归档。注意：仅对**非空且稳定的 `fact_key`**（如 `user.city`、`user.drink`）
-   自动 supersede；仅靠摘要词法相似（无相同 fact_key）时维持现有跳过策略，避免误合并不同事件。
-   事件型卡片建议使用带日期的 `fact_key`（如 `event.2026-11-05.travel`）或 `types=event` 白名单排除，防止把旧事件覆盖掉。
-2. **时间有效边（可审计）**：给卡片增加 `valid_from` / `valid_to`（或复用 `superseded_at`）：新卡 `valid_from = occurred_start || created_at`，
-   旧卡 `valid_to = 新卡.valid_from`；`supersedes` 记录 id 链。召回与快照仍以 `status='valid'` 为硬过滤，
-   `valid_*` 用于时间线查询、冲突审计与「某时点用户住在哪」类问题。不要仅靠时间戳排序替代 `status`，否则误伤旧事线索召回（旧事仍应可被问起）。
-3. **召回去重与优先级**：`recallByCue` 与归档合并结果按 `fact_key` 分组时，只保留 `status='valid'` 中 `valid_from` 最新/`last_user_mention_at` 最新的一张；
-   归档原文通道对同主题结果可参考卡片 `valid_from` 做弱降权（不能直接丢弃旧原文，历史原话仍是合法证据，只是不应作为当前事实输出）。
-   更稳妥的做法是让 `memory_recall` 在 `items` 中给新卡打「当前有效」标记，归档旧条目仅作背景原文。
-4. **门控与 P1-1 的先后顺序**：不要先单独摘掉 `hasLatinCue`（G1/G2 表明会提高放行但 stale 也会升到 2/4）。
-   建议先落地 1+3，再复用 `eval/recall-eval.mjs` 的门控对照重新校准 `minScore/minCoverage`，并同时跑本评测的 `--strict`。
-5. **提炼提示词与校验**：`buildExtractionPrompt` 可传入已有 `fact_key` 列表与 `supersedes` 字段说明，让模型显式输出「更正了哪条」；
-   但最终以服务端确定性校验为准（`supersedes` 必须指向已有 `valid` 卡且 `fact_key` 相同），避免模型幻觉导致误覆盖。
-6. **回归门禁**：把本评测的 `--strict` 目标（`update_hit@3>=0.75`、`stale_answer=0`、`update_answer_hit>=0.75`、`autoSuperseded=true`、near 迁移命中）
-   作为 P1-1 完成标准；当前 `stale_answer=2/4` 与 `created=0/skipped=1` 可直接作为修复前基线。
+已实现：
+- **自动冲突更新**：`extract.js` 与 `memory_remember` 对同稳定 `fact_key` 的新值自动 supersede 旧卡；保留 superseded 历史。
+- **时间有效边**：`valid_from`（优先 `occurred_start`，否则写入时间）/ `valid_to`（被替代时间）、`supersedes` / `superseded_by` / `superseded_at`。
+- **当前状态重排**：`ArchiveIndex.search` 对问当前状态的线索按 180 天半衰期的 recency 因子重排（floor 0.3）；历史线索不启用；新增配置 `archiveIndex.currentStateHalfLifeDays` / `archiveIndex.currentStateRecencyFloor`。
+- **门禁**：`node eval/dynamics-eval.mjs --strict` 通过；`tests/dynamics.test.mjs` 锁定 `stale_answer=0` 与自动 supersede 行为。
+
+后续建议：
+1. **门控校准（独立一步）**：在冲突处理已就位后，重新评估 `hasLatinCue` / `rareHit` / `minScore` / `minCoverage`，或让会话摘要/向量通道承担纯中文线索的放行；用 `eval/cases.json`、`eval/paraphrase.json` 与本评测同时回归，避免误收上升。
+2. **实体/语义级冲突检测**：`fact_key` 不同但同一实体属性变化的情况，可用共享实体 + 时间 + 否定/更正线索发现候选冲突。
+3. **历史数据整理**：对已有重复 valid 卡（同事实键）提供一次性清理/合并工具，输出审计清单。
+4. **时间有效边的检索利用**：快照/召回可展示「当前有效」标注；历史问题仍可用 `valid_to` 做时间点查询。
 
 ## 7. 局限与说明
 
 - 合成题量小（4 更新 + 2 迁移 + 2 记忆卡更新 + 2 记忆卡迁移 + 1 自动提炼），用于回归与暴露机制缺陷，不构成统计显著性结论。
-- 归档检索指标基于 `candidates` 前 3 计算（与 `eval/recall-eval.mjs` 的候选口径一致），`accepted/items` 单独列示；默认门控下纯中文线索不被放行是既有基线问题。
+- 归档检索指标基于 `candidates` 前 3 计算（与 `eval/recall-eval.mjs` 的候选口径一致），`accepted/items` 单独列示。
 - 本次未启用向量通道，far-transfer 失败只代表默认词法降级路径；向量链路评测见 `eval/vector-eval.mjs`。
 - 真实快照诊断只做正则计数，不构成真实题集；如需真实 Dynamics 题集，建议另建被 `.gitignore` 忽略的文件保存原文与标注，不提交到仓库。
 - 运行时间取决于机器负载；上文数字为 2026-12-24 本机 Node v24.19.0 实测。

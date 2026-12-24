@@ -4,8 +4,8 @@
  *
  * 说明：
  *  - 测试只读生产代码；记忆卡相关断言全部在系统临时目录中运行；
- *  - 对尚未修复的 P1-1 缺陷（自动提炼同 fact_key 新值被去重跳过）用「不变量 + 现状分支」断言，
- *    这样修复后无需改测试也能通过，并在输出里打印当前实际状态；
+ *  - 锁定 P1-1 修复后的行为：自动提炼同 fact_key 新值会 supersede 旧卡；
+ *    状态更新题的新事实排旧事实之前，旧事实不再 stale；
  *  - 真实快照只做只读统计，不打印原文。
  */
 import assert from 'node:assert/strict'
@@ -126,9 +126,11 @@ check('至少 1 条更新题在放行后给出新事实（当前 u-tool；其余
   assert.ok(summary.updateAnswerHit >= 1, `update_answer_hit=${summary.updateAnswerHit}/${summary.nUpdates}`)
   assert.ok(summary.updateAccepted >= 1)
 })
-check('现状记录：旧事实在新事实之前的情况（当前 2/4；P1-1 修复后应下降，本断言允许不高于基线）', () => {
+check('P1-1 修复后：状态更新题里旧事实不再排在新事实之前（stale 应逐项为 0）', () => {
   console.log(`       当前 stale_ranked=${summary.staleRanked}/${summary.nUpdates}, stale_answer=${summary.staleAnswer}/${summary.nUpdates}`)
-  assert.ok(summary.staleRanked <= 2, `stale_ranked=${summary.staleRanked} 不应高于当前基线 2`)
+  assert.equal(summary.staleRanked, 0, `stale_ranked=${summary.staleRanked} 应为 0`)
+  assert.equal(summary.staleAccepted, 0, `stale_accepted=${summary.staleAccepted} 应为 0`)
+  assert.equal(summary.staleAnswer, 0, `stale_answer=${summary.staleAnswer} 应为 0`)
 })
 check('经验迁移：near 命中并放行，far 在词法降级通道下不命中（反例控制）', () => {
   const near = archive.generalizations.find((g) => g.id === 'g-venv-near')
@@ -189,23 +191,18 @@ await checkAsync('mock 提炼跑通，且同一 fact_key 始终只有一张 vali
     '该 fact_key 的卡片总数应等于旧卡 + 可能新增的新卡',
   )
 })
-await checkAsync('自动冲突现状：未自动 supersede 时，新卡被去重跳过且召回仍返回旧事实（修复后走 else 分支）', () => {
-  if (auto.autoSuperseded) {
-    console.log('       自动 supersede 已生效（P1-1 已修复），跳过现状断言')
-    assert.equal(auto.returnedNew, true)
-    assert.equal(auto.staleAfterAuto, false)
-    return
-  }
-  console.log(
-    `       当前：created=${auto.extractResult.created} skipped=${auto.extractResult.skipped} oldStatus=${auto.oldStatus} ` +
-      `newCardCreated=${auto.newCardCreated} stale_after_auto=${auto.staleAfterAuto}`,
-  )
-  assert.equal(auto.extractResult.created, 0)
-  assert.ok(auto.extractResult.skipped >= 1)
-  assert.equal(auto.newCardCreated, false)
-  assert.equal(auto.oldStatus, 'valid')
-  assert.equal(auto.returnedOld, true)
-  assert.equal(auto.staleAfterAuto, true)
+await checkAsync('P1-1 自动冲突：同 fact_key 新值 supersede 旧卡，新卡被召回且旧卡不再返回', () => {
+  assert.equal(auto.autoSuperseded, true, '旧卡应被标记 superseded，新卡 supersedes 指向旧卡')
+  assert.equal(auto.extractResult.created, 1)
+  assert.equal(auto.extractResult.skipped, 0)
+  assert.equal(auto.newCardCreated, true)
+  assert.equal(auto.newCardStatus, 'valid')
+  assert.equal(auto.newCardSupersedes, auto.oldId)
+  assert.equal(auto.oldStatus, 'superseded')
+  assert.equal(auto.validForFact, 1)
+  assert.equal(auto.returnedNew, true)
+  assert.equal(auto.returnedOld, false)
+  assert.equal(auto.staleAfterAuto, false)
 })
 
 console.log('真实快照诊断（只读统计，若存在）')

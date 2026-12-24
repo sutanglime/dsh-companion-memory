@@ -34,7 +34,7 @@ const FIXTURE_PATH = path.join(HERE, 'dynamics-fixtures.json')
 const CASES_PATH = path.join(HERE, 'dynamics-cases.json')
 const DEFAULT_SNAPSHOT = path.join(ROOT, '..', 'companion-memory', 'eval-snapshot-2026-12-24.jsonl')
 
-/** --strict 目标。当前系统按设计大概率无法全部通过（见 DYNAMICS-RESULTS.md）。 */
+/** --strict 目标（P1-1 修复后全部通过，见 DYNAMICS-RESULTS.md）。 */
 export const STRICT_THRESHOLDS = {
   updateHit3: 0.75,
   staleAnswerMax: 0,

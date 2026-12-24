@@ -39,6 +39,7 @@
 - `supersede` 已有手动版；需要自动发现冲突
 - 双时态（有效时间 + 记录时间）参照 Zep/Graphiti
 - 召回时对过期事实降权或标注
+- ✅ **已完成（2026-12-24）**：稳定 `fact_key` 自动 supersede（提取与 `memory_remember`）；`valid_from` / `valid_to` / `superseded_by` 时间边；`ArchiveIndex` 对「现在 / 目前…」类线索做时间重排，问旧事仍不惩罚年代；`dynamics-eval --strict` 通过。
 
 ### P1-2 归档按轮聚合 + 长消息分段
 - 现在归档单位是 message（助手条目远多于用户）
@@ -116,9 +117,10 @@
 
 - ✅ **P0-1 自动记忆卡提炼**：`lib/extract.js`（后台触发 `maybeExtract` + `memory_extract` 工具手动触发；出处逐字校验、fact_key/摘要去重、watermark、失败静默降级；`extract.enabled` 默认 false）。自检 46→51 项。
 - ✅ **P0-2 评测扩容**：34 关键词 + 34 改写 + 14 反例（原 16+16+6）；向量实现链路复测：关键词 accepted 33/34、items 31/34；改写 accepted 34/34、items 28/34；反例 0/14。**CI 门限仍待办**（评测用例含隐私，需要脱敏样本或外置）。
-- ✅ **P0-2 下一批：Dynamics / Generalization 评测**：`eval/dynamics-eval.mjs` + 合成 `dynamics-fixtures.json` / `dynamics-cases.json`（4 状态更新 + 2 迁移 + 5 记忆卡用例）。基线：`update_hit@3 4/4`、`stale_answer 2/4`、`update_answer_hit 1/4`；手动 supersede 2/2 通过；自动提炼遇同 `fact_key` 新值被跳过、旧卡仍 valid（`autoSuperseded=false`）；`--strict` 当前失败。详见 `eval/DYNAMICS-RESULTS.md`，给 P1-1 的自动冲突更新 / 时间有效边 / 召回去重建议见该文第 6 节。
+- ✅ **P0-2 下一批：Dynamics / Generalization 评测**：`eval/dynamics-eval.mjs` + 合成 `dynamics-fixtures.json` / `dynamics-cases.json`（4 状态更新 + 2 迁移 + 5 记忆卡用例）。P1-1 修复前基线：`stale_answer 2/4`、`autoSuperseded=false`；修复后：`update_hit@3 4/4`、`stale_answer 0/4`、`update_answer_hit 1/4`（纯中文线索仍被原门控挡住）、手动 supersede 2/2、自动 supersede 生效；`--strict` 已通过。详见 `eval/DYNAMICS-RESULTS.md`。
 - ⏳ P0-3：待 DSH 重启后验证本地 `vector.enabled` + 自动提炼的真实 LLM 调用。
 - ✅ **A-MEM 式关键词关联**：memory card 增加 keywords + links（共享 keywords/topics/实体名自动双向链接）；引擎 recordText/matchedDimensions 纳入 keywords。selfcheck 51→53 项（+「灵魂可移植性」自检）。
 - ✅ **会话摘要层（LiCoMemory 灵感，P1-4 前菜）**：`lib/session-summaries.js` 按 40 条对话切窗生成抽取式 summary + keys，`memory_recall` 在归档 BM25 未放行时作为第三条通道受控补位（要求原文覆盖率 ≥0.75，注入始终是带 `session_id#seq` 出处的原文）。真实快照（向量关闭）34 正例：accepted 19→23、items 命中 19→22、反例误收 0/14。摘要不落盘（派生缓存）。
 - ✅ **灵魂导出 / 导入（BMAM，P2-4 前菜）**：`lib/transfer.js` + `memory_export` / `memory_import` 工具；导出连续性 + 全部记忆卡（含 superseded 历史），merge / replace 语义、replace 需 confirm+reason、悬空 links 清理、坏输入拒绝与失败回滚。不含 `archive.jsonl`（需另行迁移）。
-- ✅ 自检补齐：`selfcheck.mjs` 53→60 项（真实导出导入 roundtrip、merge/冲突/幂等、会话摘要路由与 fallback、超长会话切窗、工具导出导入）；`tests/` 另有合成模块测试与 CI 步骤。
+- ✅ **P1-1 冲突与时态**：`lib/extract.js` 自动提炼与 `memory_remember` 对同稳定 `fact_key` 的新值自动 supersede 旧卡（`types=event` / 带日期键不自动覆盖）；`valid_from/valid_to/superseded_by` 时间边；`lib/archive-index.js` 对「现在 / 目前…」类线索按 180 天半衰期重排、历史和旧事线索不惩罚年代。`eval/dynamics-eval.mjs --strict` 通过。
+- ✅ 自检补齐：`selfcheck.mjs` 53→63 项（真实导出导入 roundtrip、merge/冲突/幂等、会话摘要路由与 fallback、超长会话切窗、工具导出导入、P1-1 自动冲突/时间重排）；`tests/` 另有合成模块测试与 CI 步骤。

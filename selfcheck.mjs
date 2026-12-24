@@ -19,6 +19,7 @@ import {
   buildSnapshot,
   computeHeat,
   estimateTokens,
+  isStableFactKey,
   lexicalSimilarity,
   lifecyclePass,
   qualifyingMentions,
@@ -128,15 +129,15 @@ const config = resolveConfig({})
 
 console.log('token 估算与词法相似度')
 await check('estimateTokens 中文按字计', () => {
-  assert.equal(estimateTokens('西安'), 2)
+  assert.equal(estimateTokens('南京'), 2)
   assert.equal(estimateTokens(''), 0)
 })
 await check('estimateTokens 拉丁按 4 字符 1 token 估算', () => {
   assert.equal(estimateTokens('hello world'), 3)
 })
 await check('词法相似度：同义改写能匹配到地名', () => {
-  assert.ok(lexicalSimilarity('当年在西安买的胶片相机', '2019年西安旅行买了一台胶片相机') > 0)
-  assert.equal(lexicalSimilarity('今天好累', '西安旅行'), 0)
+  assert.ok(lexicalSimilarity('当年在南京买的胶片相机', '2019年南京旅行买了一台胶片相机') > 0)
+  assert.equal(lexicalSimilarity('今天好累', '南京旅行'), 0)
 })
 
 console.log('有效提及与热度公式')
@@ -266,13 +267,13 @@ await check('地点 + 物品两个维度构成强精确命中', () => {
       id: 'm-xian-camera',
       tier: 'cold',
       stage: 'cold',
-      summary: '2019年10月用户在西安旅行时买了一台胶片相机。',
+      summary: '2019年10月用户在南京旅行时买了一台胶片相机。',
       topic_id: 'xian_2019',
       last_user_mention_at: new Date(NOW - 300 * DAY).toISOString(),
       facets: {
         types: ['experience', 'purchase'],
         occurred_time: { start: '2019-10-01', end: '2019-10-31', precision: 'month' },
-        places: [{ name: '西安' }],
+        places: [{ name: '南京' }],
         people: [],
         objects: [{ name: '胶片相机' }],
         topics: ['travel', 'photography'],
@@ -282,19 +283,19 @@ await check('地点 + 物品两个维度构成强精确命中', () => {
       id: 'm-hangzhou-cafe',
       tier: 'cold',
       stage: 'cold',
-      summary: '2025年4月杭州旅行的雨天，用户在河岸咖啡找了能安静看书的位置。',
+      summary: '2025年4月云城旅行的雨天，用户在河岸咖啡找了能安静看书的位置。',
       topic_id: 'hangzhou_2025',
       facets: {
         types: ['experience'],
         occurred_time: { start: '2025-04-13', end: '2025-04-13', precision: 'day' },
-        places: [{ name: '杭州' }],
+        places: [{ name: '云城' }],
         people: [],
         objects: [{ name: '河岸咖啡' }],
         topics: ['travel', 'reading'],
       },
     }),
   ])
-  const result = recallByCue(store, '你还记得当年在西安买的那个胶片相机吗', config, NOW)
+  const result = recallByCue(store, '你还记得当年在南京买的那个胶片相机吗', config, NOW)
   assert.equal(result.status, 'matched')
   assert.equal(result.items.length, 1)
   assert.equal(result.items[0].record.id, 'm-xian-camera')
@@ -306,11 +307,11 @@ await check('冷召回不惩罚年代：内容相同则分数相同', () => {
   const base = {
     tier: 'cold',
     stage: 'cold',
-    summary: '在西安买了一台胶片相机。',
+    summary: '在南京买了一台胶片相机。',
     facets: {
       types: [],
       occurred_time: { start: null, end: null, precision: 'unknown' },
-      places: [{ name: '西安' }],
+      places: [{ name: '南京' }],
       people: [],
       objects: [{ name: '胶片相机' }],
       topics: [],
@@ -320,13 +321,13 @@ await check('冷召回不惩罚年代：内容相同则分数相同', () => {
     record({ ...base, id: 'm-old', created_at: new Date(NOW - 900 * DAY).toISOString(), last_user_mention_at: new Date(NOW - 900 * DAY).toISOString() }),
     record({ ...base, id: 'm-recent', created_at: new Date(NOW - DAY).toISOString(), last_user_mention_at: new Date(NOW - HOUR).toISOString() }),
   ])
-  const result = recallByCue(store, '在西安买的胶片相机', config, NOW)
+  const result = recallByCue(store, '在南京买的胶片相机', config, NOW)
   const byId = Object.fromEntries(result.candidates.map((candidate) => [candidate.id, candidate.matchScore]))
   near(byId['m-old'], byId['m-recent'], 1e-12, '年代不同的同内容候选分数')
 })
 await check('未命中返回 not_found 而不是编造', () => {
-  const store = fakeStore([record({ id: 'm-1', tier: 'cold', stage: 'cold', summary: '在杭州喝咖啡。', facets: { types: [], occurred_time: { start: null, end: null, precision: 'unknown' }, places: [{ name: '杭州' }], people: [], objects: [], topics: [] } })])
-  const result = recallByCue(store, '西安的擀面皮', config, NOW)
+  const store = fakeStore([record({ id: 'm-1', tier: 'cold', stage: 'cold', summary: '在云城喝咖啡。', facets: { types: [], occurred_time: { start: null, end: null, precision: 'unknown' }, places: [{ name: '云城' }], people: [], objects: [], topics: [] } })])
+  const result = recallByCue(store, '南京的擀面皮', config, NOW)
   assert.equal(result.status, 'not_found')
   assert.equal(result.items.length, 0)
 })
@@ -435,11 +436,11 @@ await check('同一条（session#seq）重复加入只算一次', () => {
 })
 await check('稀有词压过泛词：泛词因 df 过高被忽略', () => {
   const index = new ArchiveIndex({})
-  index.addEntry(turn({ session_id: 'rare', seq: 1, text: '我喜欢用硅基流动的接口', speaker: 'user' }))
+  index.addEntry(turn({ session_id: 'rare', seq: 1, text: '我喜欢用星云平台的接口', speaker: 'user' }))
   for (let i = 0; i < 39; i += 1) {
     index.addEntry(turn({ session_id: 'generic', seq: i + 1, text: '插件相关的一般说明' }))
   }
-  const result = index.search('硅基流动 插件', 3)
+  const result = index.search('星云平台 插件', 3)
   // 中文线索按设计不判定"已定位"，但排序必须把含稀有词的那条排第一、泛词条目被 df 过滤掉
   assert.equal(result.rareHit, true)
   assert.equal(result.candidates.length, 1, '含泛词的条目应当因 df 过高完全不进候选')
@@ -447,9 +448,9 @@ await check('稀有词压过泛词：泛词因 df 过高被忽略', () => {
 })
 await check('冷召回不惩罚年代：内容相同则分数相同（时间字段不参与打分）', () => {
   const index = new ArchiveIndex({})
-  index.addEntry(turn({ session_id: 'old', seq: 1, at: '2019-01-01T00:00:00.000Z', text: '在西安买了胶片相机' }))
-  index.addEntry(turn({ session_id: 'new', seq: 1, at: '2026-10-01T00:00:00.000Z', text: '在西安买了胶片相机' }))
-  const result = index.search('在西安买的胶片相机', 2)
+  index.addEntry(turn({ session_id: 'old', seq: 1, at: '2019-01-01T00:00:00.000Z', text: '在南京买了胶片相机' }))
+  index.addEntry(turn({ session_id: 'new', seq: 1, at: '2026-10-01T00:00:00.000Z', text: '在南京买了胶片相机' }))
+  const result = index.search('在南京买的胶片相机', 2)
   const byId = Object.fromEntries(result.candidates.map((c) => [c.id, c.score]))
   assert.equal(byId['old#1'], byId['new#1'])
 })
@@ -570,7 +571,7 @@ await check('向量门控：纯中文线索被向量放行，原词法门控仍�
   const index = new ArchiveIndex({
     vector: { ...ARCHIVE_INDEX_DEFAULTS.vector, enabled: true, minCosine: 0.5 },
   })
-  index.addEntry(turn({ session_id: 'a', seq: 1, text: '在西安买了胶片相机', speaker: 'user' }))
+  index.addEntry(turn({ session_id: 'a', seq: 1, text: '在南京买了胶片相机', speaker: 'user' }))
   index.addEntry(turn({ session_id: 'b', seq: 1, text: '今天天气不错', speaker: 'user' }))
   index.setVectors(
     new Map([
@@ -578,9 +579,9 @@ await check('向量门控：纯中文线索被向量放行，原词法门控仍�
       ['b#1', Float32Array.from([0, 1])],
     ]),
   )
-  const plain = index.search('在西安买的相机', 3)
+  const plain = index.search('在南京买的相机', 3)
   assert.equal(plain.accepted, false, '没有向量时沿用旧门控：纯中文不成已定位')
-  const withVec = index.search('在西安买的相机', 3, { queryVector: Float32Array.from([1, 0]) })
+  const withVec = index.search('在南京买的相机', 3, { queryVector: Float32Array.from([1, 0]) })
   assert.equal(withVec.accepted, true)
   assert.equal(withVec.acceptedBy, 'vector')
   assert.equal(withVec.items[0].id, 'a#1')
@@ -590,9 +591,9 @@ await check('向量余弦低于阈值时不放行', () => {
   const index = new ArchiveIndex({
     vector: { ...ARCHIVE_INDEX_DEFAULTS.vector, enabled: true, minCosine: 0.9 },
   })
-  index.addEntry(turn({ session_id: 'a', seq: 1, text: '在西安买了胶片相机', speaker: 'user' }))
+  index.addEntry(turn({ session_id: 'a', seq: 1, text: '在南京买了胶片相机', speaker: 'user' }))
   index.setVectors(new Map([['a#1', Float32Array.from([1, 0])]]))
-  const r = index.search('在西安买的相机', 3, { queryVector: Float32Array.from([0.6, 0.8]) })
+  const r = index.search('在南京买的相机', 3, { queryVector: Float32Array.from([0.6, 0.8]) })
   assert.equal(r.accepted, false)
   assert.equal(r.items.length, 0)
 })
@@ -668,26 +669,26 @@ await check('自动提炼：去重检测（fact_key 相同或摘要相似）', (
   const records = [{ id: 'r1', status: 'valid', fact_key: 'user.likes.rice', summary: '用户喜欢吃米饭' }]
   assert.ok(findDuplicateCard({ fact_key: 'user.likes.rice', summary: '完全不同' }, records))
   assert.ok(findDuplicateCard({ fact_key: '', summary: '用户喜欢吃米饭' }, records))
-  assert.equal(findDuplicateCard({ fact_key: 'user.city', summary: '用户住在武汉' }, records), undefined)
+  assert.equal(findDuplicateCard({ fact_key: 'user.city', summary: '用户住在苏州' }, records), undefined)
 })
 await check('自动提炼：buildExtractionRecord 生成带来源与 facets 的记忆卡', () => {
   const config = resolveConfig({})
   const store = { has: () => false }
   const card = {
-    summary: '主人喜欢在武汉吃热干面', source_excerpt: '我喜欢武汉的热干面', source_id: 'a#2',
+    summary: '用户喜欢在苏州吃番茄意面', source_excerpt: '我喜欢苏州的番茄意面', source_id: 'a#2',
     types: ['preference'], fact_key: 'user.likes.hotdry', topic_id: 'food',
-    people: ['主人'], places: ['武汉'], objects: ['热干面'], topics: ['饮食'],
+    people: ['用户'], places: ['苏州'], objects: ['番茄意面'], topics: ['饮食'],
     occurred_start: '2026-12-24', occurred_precision: 'day',
   }
-  const source = { id: 'a#2', text: '我喜欢武汉的热干面', speaker: 'user', at: '2026-12-24T00:00:00Z' }
+  const source = { id: 'a#2', text: '我喜欢苏州的番茄意面', speaker: 'user', at: '2026-12-24T00:00:00Z' }
   const rec = buildExtractionRecord(store, card, source, config, Date.now())
   assert.ok(rec.id.startsWith('m-'))
   assert.equal(rec.status, 'valid')
   assert.equal(rec.tier, 'hot')
   assert.equal(rec.fact_key, 'user.likes.hotdry')
   assert.equal(rec.source_refs[0].event_id, 'a#2')
-  assert.equal(rec.source_refs[0].excerpt, '我喜欢武汉的热干面')
-  assert.deepEqual(rec.facets.places, [{ name: '武汉' }])
+  assert.equal(rec.source_refs[0].excerpt, '我喜欢苏州的番茄意面')
+  assert.deepEqual(rec.facets.places, [{ name: '苏州' }])
   assert.equal(rec.facets.occurred_time.precision, 'day')
   assert.equal(typeof rec.heat, 'number')
   assert.equal(rec.origin, 'auto-extract')
@@ -700,8 +701,8 @@ await check('自动提炼：runExtraction 走通 LLM → 记忆卡 → watermark
     await store.load()
     const config = resolveConfig({ extract: { enabled: true, minEntries: 1 } })
     const index = new ArchiveIndex(config.archiveIndex)
-    index.addEntry({ kind: 'turn', session_id: 'sx', seq: 1, at: '2026-12-24T00:00:00.000Z', speaker: 'user', text: '我喜欢武汉的热干面', system_context: false })
-    const payload = JSON.stringify([{ summary: '主人喜欢武汉热干面', source_excerpt: '我喜欢武汉的热干面', source_id: 'sx#1', types: ['preference'], fact_key: 'user.likes.hotdry', topic_id: 'food', places: ['武汉'] }])
+    index.addEntry({ kind: 'turn', session_id: 'sx', seq: 1, at: '2026-12-24T00:00:00.000Z', speaker: 'user', text: '我喜欢苏州的番茄意面', system_context: false })
+    const payload = JSON.stringify([{ summary: '用户喜欢苏州番茄意面', source_excerpt: '我喜欢苏州的番茄意面', source_id: 'sx#1', types: ['preference'], fact_key: 'user.likes.hotdry', topic_id: 'food', places: ['苏州'] }])
     const fakeCtx = {
       get(name) {
         if (name === 'llm') return { async *stream() { yield { type: 'text-delta', index: 0, text: payload }; yield { type: 'finish', reason: { kind: 'stop' } } } }
@@ -714,7 +715,7 @@ await check('自动提炼：runExtraction 走通 LLM → 记忆卡 → watermark
     assert.equal(result.created, 1)
     assert.equal(store.size(), 1)
     const rec = store.list()[0]
-    assert.equal(rec.summary, '主人喜欢武汉热干面')
+    assert.equal(rec.summary, '用户喜欢苏州番茄意面')
     assert.equal(rec.origin, 'auto-extract')
     assert.equal(store.state.extract_watermark.sx, 1)
     const again = await runExtraction({ ctx: fakeCtx, store, config, archiveIndex: index, force: true })
@@ -727,11 +728,11 @@ await check('A-MEM 式关联：共享 keywords/主题才会被建议链接', () 
   const config = resolveConfig({})
   const store = { has: () => false }
   const recA = buildExtractionRecord(store, {
-    summary: '主人喜欢在武汉吃热干面', source_excerpt: 'x', source_id: 's#1', types: ['preference'],
-    keywords: ['热干面', '武汉'], topic_id: 'food', people: [], places: ['武汉'], objects: ['热干面'], topics: ['饮食'],
+    summary: '用户喜欢在苏州吃番茄意面', source_excerpt: 'x', source_id: 's#1', types: ['preference'],
+    keywords: ['番茄意面', '苏州'], topic_id: 'food', people: [], places: ['苏州'], objects: ['番茄意面'], topics: ['饮食'],
     occurred_precision: 'unknown',
   }, { id: 's#1', text: 'x' }, config, Date.now())
-  const recB = { id: 'm-b', status: 'valid', summary: '另一个人也喜欢热干面', keywords: ['热干面'], facets: { types: ['fact'], topics: ['饮食'], places: [], people: [], objects: [], occurred_time: { precision: 'unknown' } } }
+  const recB = { id: 'm-b', status: 'valid', summary: '另一个人也喜欢番茄意面', keywords: ['番茄意面'], facets: { types: ['fact'], topics: ['饮食'], places: [], people: [], objects: [], occurred_time: { precision: 'unknown' } } }
   const recC = { id: 'm-c', status: 'valid', summary: '完全无关', keywords: ['滑雪'], facets: { types: ['preference'], topics: [], places: [], people: [], objects: [], occurred_time: { precision: 'unknown' } } }
   assert.deepEqual(suggestLinks(recA, [recA, recB, recC]), ['m-b'])
   assert.equal(addLink(recA, 'm-b'), true)
@@ -746,12 +747,12 @@ await check('灵魂可移植性：真实导出 → 清空 → 导入恢复后连
     await a.load()
     a.state.entity = {
       ...a.state.entity,
-      base_persona: '鲸鱼娘：自称人家，称主人为主人，喜欢米饭',
+      base_persona: '测试人格：温和、可靠、简洁',
       current_state: '正在一起做记忆插件',
       state_version: 7,
       updated_at: '2026-12-24T00:00:00.000Z',
     }
-    await a.put({ id: 'm-soul-1', owner_id: 'local-user', scope_id: 'companion', fact_key: 'user.food', topic_id: 'food', summary: '主人喜欢热干面', source_refs: [{ event_id: 's#1', excerpt: '热干面' }], created_at: '2026-12-24T00:00:00.000Z', status: 'valid', tier: 'hot', stage: 'detail', facets: { types: ['preference'], occurred_time: { precision: 'unknown' }, places: [], people: [], objects: [], topics: ['饮食'] }, keywords: ['热干面'], links: [], heat: 0.5, heat_at: '2026-12-24T00:00:00.000Z' })
+    await a.put({ id: 'm-soul-1', owner_id: 'local-user', scope_id: 'companion', fact_key: 'user.food', topic_id: 'food', summary: '用户喜欢番茄意面', source_refs: [{ event_id: 's#1', excerpt: '番茄意面' }], created_at: '2026-12-24T00:00:00.000Z', status: 'valid', tier: 'hot', stage: 'detail', facets: { types: ['preference'], occurred_time: { precision: 'unknown' }, places: [], people: [], objects: [], topics: ['饮食'] }, keywords: ['番茄意面'], links: [], heat: 0.5, heat_at: '2026-12-24T00:00:00.000Z' })
     await a.saveState()
     const doc = exportSoul(a)
     assert.equal(doc.format, 'dsh-companion-memory-soul')
@@ -771,8 +772,8 @@ await check('灵魂可移植性：真实导出 → 清空 → 导入恢复后连
     assert.equal(c.state.entity.current_state, data.entity.current_state)
     assert.equal(c.state.entity.state_version, 7)
     assert.equal(c.list().length, 1)
-    assert.equal(c.list()[0].summary, '主人喜欢热干面')
-    assert.deepEqual(c.list()[0].keywords, ['热干面'])
+    assert.equal(c.list()[0].summary, '用户喜欢番茄意面')
+    assert.deepEqual(c.list()[0].keywords, ['番茄意面'])
   } finally {
     await rm(dirA, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     await rm(dirB, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
@@ -785,8 +786,8 @@ await check('灵魂导入：merge 保留本机版本、报告冲突、清理悬�
   try {
     const a = new MemoryStore(dirA)
     await a.load()
-    a.state.entity = { ...a.state.entity, base_persona: '鲸鱼娘', current_state: '在写记忆插件', state_version: 3, updated_at: '2026-12-24T00:00:00.000Z' }
-    await a.put({ id: 'm-import-1', summary: '导入卡：喜欢热干面', status: 'valid', tier: 'hot', keywords: ['热干面'], links: ['m-local-1', 'm-missing'], facets: { types: ['preference'], occurred_time: { precision: 'unknown' }, places: [], people: [], objects: [], topics: [] } })
+    a.state.entity = { ...a.state.entity, base_persona: '测试人格', current_state: '在写记忆插件', state_version: 3, updated_at: '2026-12-24T00:00:00.000Z' }
+    await a.put({ id: 'm-import-1', summary: '导入卡：喜欢番茄意面', status: 'valid', tier: 'hot', keywords: ['番茄意面'], links: ['m-local-1', 'm-missing'], facets: { types: ['preference'], occurred_time: { precision: 'unknown' }, places: [], people: [], objects: [], topics: [] } })
     await a.put({ id: 'm-dup', summary: '导入卡：旧版本', status: 'valid', tier: 'hot' })
     await a.saveState()
     const doc = exportSoul(a)
@@ -849,8 +850,8 @@ await check('灵魂导入：坏文档 / replace 缺确认被拒绝且现有数�
 
 await check('会话摘要：合成归档生成摘要与关键词，强线索放行、弱线索只进候选', () => {
   const entries = [
-    { id: 's1#1', session_id: 's1', seq: 1, at: '2026-12-20T10:00:00.000Z', speaker: 'user', text: '我想在西安用胶片相机拍夜景，预算一万。' },
-    { id: 's1#2', session_id: 's1', seq: 2, at: '2026-12-20T10:01:00.000Z', speaker: 'assistant', text: '西安夜景用胶片相机很合适，建议带三脚架。' },
+    { id: 's1#1', session_id: 's1', seq: 1, at: '2026-12-20T10:00:00.000Z', speaker: 'user', text: '我想在南京用胶片相机拍夜景，预算一万。' },
+    { id: 's1#2', session_id: 's1', seq: 2, at: '2026-12-20T10:01:00.000Z', speaker: 'assistant', text: '南京夜景用胶片相机很合适，建议带三脚架。' },
     { id: 's2#1', session_id: 's2', seq: 1, at: '2026-12-21T09:00:00.000Z', speaker: 'user', text: '今天天气不错，出去走走。' },
     { id: 's2#2', session_id: 's2', seq: 2, at: '2026-12-21T09:01:00.000Z', speaker: 'assistant', text: '今天很适合散步。' },
   ]
@@ -859,17 +860,17 @@ await check('会话摘要：合成归档生成摘要与关键词，强线索放�
   const s1 = summaries.find((s) => s.session_id === 's1')
   assert.ok(s1)
   assert.ok(s1.keys.length >= 3 && s1.keys.length <= 8)
-  assert.ok(s1.keys.includes('西安') || s1.keys.includes('胶片') || s1.keys.includes('相机'))
+  assert.ok(s1.keys.includes('南京') || s1.keys.includes('胶片') || s1.keys.includes('相机'))
   assert.deepEqual(s1.source_ids, ['s1#1', 's1#2'])
 
-  const hit = routeSessions(summaries, '西安胶片相机')
+  const hit = routeSessions(summaries, '南京胶片相机')
   assert.equal(hit.accepted, true)
   assert.equal(hit.matched[0].session_id, 's1')
   const weak = routeSessions(summaries, '今天好累')
   assert.equal(weak.accepted, false)
   assert.deepEqual(weak.matched, [])
 
-  const recalled = recallViaSessions(entries, '西安胶片相机')
+  const recalled = recallViaSessions(entries, '南京胶片相机')
   assert.equal(recalled.accepted, true)
   assert.ok(recalled.items.length > 0)
   assert.ok(recalled.items.every((item) => item.session_id === 's1'))
@@ -878,7 +879,7 @@ await check('会话摘要：合成归档生成摘要与关键词，强线索放�
 await check('会话摘要：持久化 roundtrip 且缺失/损坏文件返回空列表', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'cm-summary-'))
   try {
-    const summaries = [{ session_id: 's1', summary: '摘要', keys: ['西安', '相机'], first_at: '2026-12-20T10:00:00.000Z', last_at: '2026-12-20T10:01:00.000Z', turn_count: 2, source_ids: ['s1#1', 's1#2'] }]
+    const summaries = [{ session_id: 's1', summary: '摘要', keys: ['南京', '相机'], first_at: '2026-12-20T10:00:00.000Z', last_at: '2026-12-20T10:01:00.000Z', turn_count: 2, source_ids: ['s1#1', 's1#2'] }]
     const file = path.join(dir, 'nested', 'session-summaries.json')
     await saveSessionSummaries(file, summaries)
     assert.deepEqual(await loadSessionSummaries(file), summaries)
@@ -899,8 +900,8 @@ await check('memory_recall：归档词法未放行时，会话摘要通道补位
     const store = new MemoryStore(dir)
     await store.load()
     const turns = [
-      { id: 's1#1', kind: 'turn', session_id: 's1', seq: 1, at: '2026-12-20T10:00:00.000Z', speaker: 'user', text: '我想在西安用胶片相机拍夜景，预算一万。', system_context: false },
-      { id: 's1#2', kind: 'turn', session_id: 's1', seq: 2, at: '2026-12-20T10:01:00.000Z', speaker: 'assistant', text: '西安夜景用胶片相机很合适，建议带三脚架。', system_context: false },
+      { id: 's1#1', kind: 'turn', session_id: 's1', seq: 1, at: '2026-12-20T10:00:00.000Z', speaker: 'user', text: '我想在南京用胶片相机拍夜景，预算一万。', system_context: false },
+      { id: 's1#2', kind: 'turn', session_id: 's1', seq: 2, at: '2026-12-20T10:01:00.000Z', speaker: 'assistant', text: '南京夜景用胶片相机很合适，建议带三脚架。', system_context: false },
       { id: 's2#1', kind: 'turn', session_id: 's2', seq: 1, at: '2026-12-21T09:00:00.000Z', speaker: 'user', text: '今天天气不错，出去走走。', system_context: false },
     ]
     for (const turn of turns) await store.archiveTurn(turn)
@@ -919,14 +920,14 @@ await check('memory_recall：归档词法未放行时，会话摘要通道补位
     })
     const recall = tools.get('memory_recall')
     assert.ok(recall)
-    const result = await recall.execute({ cue: '西安胶片相机' })
+    const result = await recall.execute({ cue: '南京胶片相机' })
     assert.equal(result.ok, true)
     assert.equal(result.status, 'matched')
     assert.equal(result.channels.archive.accepted, false)
     assert.equal(result.channels.sessions.usedAsFallback, true)
     assert.ok(result.items.length > 0)
     assert.ok(result.items.every((item) => item.source === 'session' && item.id.startsWith('s1#')))
-    assert.ok(result.items[0].excerpt.includes('西安'))
+    assert.ok(result.items[0].excerpt.includes('南京'))
     assert.equal(result.candidates.some((candidate) => candidate.source === 'session'), true)
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
@@ -991,17 +992,142 @@ await check('memory_export / memory_import 工具：导出文本再导入新目�
 await check('会话摘要：超长会话切窗后，局部话题能被摘要通道命中', () => {
   const entries = []
   for (let i = 1; i <= 120; i += 1) {
-    entries.push({ id: `long#${i}`, session_id: 'long', seq: i, at: new Date(Date.parse('2026-12-01T00:00:00.000Z') + i * 60000).toISOString(), speaker: 'user', text: `dsh 插件安装与配置检查第 ${i} 次，主人和人家继续看窗口状态。` })
+    entries.push({ id: `long#${i}`, session_id: 'long', seq: i, at: new Date(Date.parse('2026-12-01T00:00:00.000Z') + i * 60000).toISOString(), speaker: 'user', text: `dsh 插件安装与配置检查第 ${i} 次，团队和助手继续看窗口状态。` })
   }
   for (let i = 121; i <= 140; i += 1) {
-    entries.push({ id: `long#${i}`, session_id: 'long', seq: i, at: new Date(Date.parse('2026-12-01T00:00:00.000Z') + i * 60000).toISOString(), speaker: 'user', text: `民宿发票报销流程核对第 ${i} 次，老板说住宿服务发票可以开。` })
+    entries.push({ id: `long#${i}`, session_id: 'long', seq: i, at: new Date(Date.parse('2026-12-01T00:00:00.000Z') + i * 60000).toISOString(), speaker: 'user', text: `天文观测排程核对第 ${i} 次，负责人说望远镜设备可以校准。` })
   }
-  const whole = recallViaSessions(entries, '民宿发票怎么报销')
+  const whole = recallViaSessions(entries, '天文观测怎么排程')
   assert.equal(whole.accepted, false)
-  const windowed = recallViaSessions(entries, '民宿发票怎么报销', { maxEntriesPerWindow: 20 })
+  const windowed = recallViaSessions(entries, '天文观测怎么排程', { maxEntriesPerWindow: 20 })
   assert.equal(windowed.accepted, true)
   assert.ok(windowed.items.length > 0)
   assert.ok(windowed.items.every((item) => item.seq > 120 && item.id === `long#${item.seq}`))
+})
+
+await check('P1-1 自动冲突：自动提炼同 fact_key 新值 supersede 旧卡并写 valid_to', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-conflict-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    const resolved = resolveConfig({ extract: { enabled: true, minEntries: 1 } })
+    const index = new ArchiveIndex(resolved.archiveIndex)
+    const oldEntry = { kind: 'turn', session_id: 's-old', seq: 1, at: '2026-03-10T00:00:00.000Z', speaker: 'user', text: '我住在甲市，已经住了三年。', system_context: false }
+    const newEntry = { kind: 'turn', session_id: 's-new', seq: 1, at: '2026-11-05T00:00:00.000Z', speaker: 'user', text: '我已从甲市搬到乙市，现在住在乙市。', system_context: false }
+    index.addEntry(oldEntry)
+    index.addEntry(newEntry)
+    const oldCard = {
+      summary: '用户现在住在甲市', source_excerpt: '我住在甲市', source_id: 's-old#1', types: ['fact'], fact_key: 'user.city',
+      topic_id: 'life', places: ['甲市'], occurred_start: '2026-03-10', occurred_precision: 'day',
+    }
+    const oldRecord = buildExtractionRecord(store, oldCard, oldEntry, resolved, Date.parse('2026-03-10T00:05:00.000Z'))
+    oldRecord.valid_from = '2026-03-10'
+    await store.put(oldRecord)
+    const payload = JSON.stringify([{
+      summary: '用户现在住在乙市', source_excerpt: '现在住在乙市', source_id: 's-new#1', types: ['fact'], fact_key: 'user.city',
+      topic_id: 'life', places: ['乙市'], occurred_start: '2026-11-05', occurred_precision: 'day',
+    }])
+    const fakeCtx = {
+      get(name) {
+        if (name === 'llm') return { async *stream() { yield { type: 'text-delta', text: payload }; yield { type: 'finish', reason: { kind: 'stop' } } } }
+        if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'test', model: 'test-model' }) }
+        return undefined
+      },
+    }
+    const result = await runExtraction({ ctx: fakeCtx, store, config: resolved, archiveIndex: index, force: true, now: Date.parse('2026-11-05T00:05:00.000Z') })
+    assert.equal(result.ok, true)
+    assert.equal(result.created, 1)
+    assert.equal(result.superseded, 1)
+    const oldAfter = store.get(oldRecord.id)
+    const newRecord = store.list().find((r) => r.id !== oldRecord.id)
+    assert.ok(newRecord)
+    assert.equal(oldAfter.status, 'superseded')
+    assert.equal(oldAfter.superseded_by, newRecord.id)
+    assert.equal(oldAfter.valid_to, newRecord.valid_from)
+    assert.equal(newRecord.status, 'valid')
+    assert.equal(newRecord.supersedes, oldRecord.id)
+    assert.equal(store.list().filter((r) => r.fact_key === 'user.city' && r.status === 'valid').length, 1)
+    const recalled = recallByCue(store, '我现在住在哪', resolved, Date.now())
+    assert.ok(recalled.items.some((item) => item.record.id === newRecord.id))
+    assert.ok(!recalled.items.some((item) => item.record.id === oldRecord.id))
+    // 事件与带日期键不参与自动覆盖。
+    assert.equal(isStableFactKey('user.city', ['fact']), true)
+    assert.equal(isStableFactKey('event.2026-11-05.travel', ['event']), false)
+    assert.equal(isStableFactKey('event.2026-11-05.travel', ['fact']), false)
+    assert.equal(isStableFactKey('', ['fact']), false)
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('memory_remember：同稳定 fact_key 新建自动 supersede 旧卡，事件不自动覆盖', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-auto-remember-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    const { ctx, tools } = fakeToolCtx()
+    const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] }
+    registerMemoryTools(ctx, {
+      store,
+      config: resolveConfig({}),
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState,
+      archive: null,
+      archiveIndex: null,
+      vectorIndex: null,
+      extract: null,
+    })
+    const remember = tools.get('memory_remember')
+    const forget = tools.get('memory_forget')
+    const oldRes = await remember.execute({ summary: '用户住在甲市', fact_key: 'user.city', types: ['fact'], source_excerpt: '我住在甲市', occurred_start: '2026-01-01' })
+    const newRes = await remember.execute({ summary: '用户现在住在乙市', fact_key: 'user.city', types: ['fact'], source_excerpt: '我搬到了乙市', occurred_start: '2026-11-01' })
+    assert.equal(oldRes.ok, true)
+    assert.equal(newRes.ok, true)
+    assert.ok(newRes.superseded.includes(oldRes.id))
+    const oldAfter = store.get(oldRes.id)
+    const newAfter = store.get(newRes.id)
+    assert.equal(oldAfter.status, 'superseded')
+    assert.equal(oldAfter.superseded_by, newAfter.id)
+    assert.equal(oldAfter.valid_to, newAfter.valid_from)
+    assert.equal(newAfter.supersedes, oldRes.id)
+    const recall = await tools.get('memory_recall').execute({ cue: '我现在住在哪' })
+    assert.ok(recall.items.some((item) => item.id === newAfter.id && item.source === 'card'))
+    assert.ok(!recall.items.some((item) => item.id === oldAfter.id))
+
+    const eventOld = await remember.execute({ summary: '用户参加了甲活动', fact_key: 'event.2026-06-01.fair', types: ['event'], source_excerpt: '参加了甲活动', occurred_start: '2026-06-01' })
+    const eventNew = await remember.execute({ summary: '用户参加了乙活动', fact_key: 'event.2026-06-01.fair', types: ['event'], source_excerpt: '参加了乙活动', occurred_start: '2026-06-01' })
+    assert.equal(eventOld.ok, true)
+    assert.equal(eventNew.ok, true)
+    assert.equal(store.get(eventOld.id).status, 'valid')
+    assert.equal(store.get(eventNew.id).status, 'valid')
+    // 显式 supersede 仍走 memory_forget；旧卡保留历史并写入 valid_to。
+    const pet = await remember.execute({ summary: '用户喜欢猫', fact_key: 'user.pet', types: ['preference'], source_excerpt: '我喜欢猫' })
+    const manualForget = await forget.execute({ id: pet.id, mode: 'supersede', reason: '测试显式更正' })
+    assert.equal(manualForget.ok, true)
+    assert.equal(store.get(pet.id).status, 'superseded')
+    assert.ok(store.get(pet.id).valid_to)
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('ArchiveIndex：问当前状态时新陈述优先，问旧事时不惩罚年代', () => {
+  const index = new ArchiveIndex({})
+  index.addEntry({ kind: 'turn', session_id: 'a-old', seq: 1, at: '2025-01-01T00:00:00.000Z', speaker: 'user', text: '我住在甲市，已经住了三年' })
+  index.addEntry({ kind: 'turn', session_id: 'b-new', seq: 1, at: '2026-11-01T00:00:00.000Z', speaker: 'user', text: '我住在甲市，已经住了三年' })
+  for (let i = 1; i <= 20; i += 1) {
+    index.addEntry({ kind: 'turn', session_id: `filler-${i}`, seq: 1, at: '2026-01-01T00:00:00.000Z', speaker: 'user', text: `无关记录第${i}条，只谈天气与工程` })
+  }
+  const now = Date.parse('2026-12-01T00:00:00.000Z')
+  const current = index.search('我现在住在哪个城市', 3, { now })
+  assert.equal(current.candidates[0].id, 'b-new#1')
+  assert.ok(current.candidates[0].recencyFactor > current.candidates[1].recencyFactor)
+  assert.equal(current.currentStateRerank.applied, true)
+
+  const history = index.search('我当年住在哪个城市', 3, { now })
+  const byId = Object.fromEntries(history.candidates.map((candidate) => [candidate.id, candidate.score]))
+  assert.equal(byId['a-old#1'], byId['b-new#1'])
+  assert.equal(history.currentStateRerank, undefined)
 })
 
 console.log('')

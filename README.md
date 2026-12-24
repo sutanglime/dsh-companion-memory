@@ -26,7 +26,7 @@
 
 ## 工具
 
-- `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引、`keywords`；按共享关键词/主题自动建立双向 `links`）。
+- `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引、`keywords`；按共享关键词/主题自动建立双向 `links`）。新建卡若同时提供稳定的 `fact_key`，会自动把同键旧卡标记 `superseded`（事件 / 带日期键除外）。
 - `memory_recall` — 按用户线索检索冷库，**三条通道一起查**：记忆卡（带维度索引、强精确匹配优先）、
   归档原文（BM25 词法，返回命中片段）与会话摘要层（归档词法没放行时的受控补位，要求命中原文与线索
   加权覆盖率 ≥0.75）。注入的永远是带出处的原文条目。返回 `matched` / `ambiguous` / `not_found`，
@@ -62,7 +62,7 @@
 `archive.jsonl` 会建一份**内存倒排索引**，作为 `memory_recall` 的第二条通道：
 
 - **只索引对话轮次**：`system_context` 注入块、空正文（纯工具轮）、记忆卡条目都不进索引。
-- **BM25 + IDF 打分**：稀有词（`硅基流动`、`npm`、`codearts`）权重天然高于「插件/视频」这类泛词；
+- **BM25 + IDF 打分**：稀有词（专有名词、项目名）权重天然高于泛词；
   出现频率超过语料 35% 的 token 直接当噪声忽略。
 - **不惩罚年代**：打分完全不读时间字段，同内容不同年代分数相同；同分按 id 升序稳定排序。
 - **强度门控**：命中要同时满足「分数 ≥ `minScore`」和「含稀有词（df ≤ 5%）」才当作已定位；
@@ -136,7 +136,7 @@ state.json     连续性状态、计数器、归档水印
 archive.jsonl  原文归档（追加写）
 ```
 
-## 装到别人的"鱼鱼"上
+## 装到别人的陪伴 AI 上
 
 1. 把这个 `dsh-companion-memory/` 目录给对方（打包、发布 npm 或收进插件市场都可以）；
 2. 对方用 `plugin_manager` 的 `install_bundle`，target 指向该目录或包名；
@@ -154,8 +154,8 @@ archive.jsonl  原文归档（追加写）
 ## 已知边界（诚实说明）
 
 - **归档检索是纯词法的，同义改写召回差**：这是没有 embedding 的固有限制，不是 bug。
-  实测「B站那个刷视频的插件」只能命中「视频/插件」这类泛词；「硅基流动」「npm」这类
-  专有名词则相当可靠。要真正解决同义问题，需要接向量模型或维护同义词表。
+  实测较泛的口语描述只能命中泛词；专有名词则相当可靠。要真正解决同义问题，
+  需要接向量模型或维护同义词表。
 - **`minScore` / `rareDfRatio` 只是工程初值**：需要按真实对话校准，别把它们当准确率承诺。
 - **索引占用内存且随条目线性增长**：实测 1419 条约 28 MB 堆；到五万条量级需要靠
   `maxEntries` 上限保护，超出后检索质量会随 `degraded` 标注下降。
@@ -192,7 +192,7 @@ archive.jsonl  原文归档（追加写）
 
 归档原文与记忆卡之间的中间层：`lib/session-summaries.js`
 
-- 按 `session_id` 聚合可用对话轮次，**每 40 条连续对话切一个窗口**（超长陪伴会话也能让「民宿 / 发票」这类局部话题进入 keys，而不是被高频词淹没）；
+- 按 `session_id` 聚合可用对话轮次，**每 40 条连续对话切一个窗口**（超长会话也能让局部话题进入 keys，而不是被高频词淹没）；
 - 每个窗口得到确定性抽取式 `summary`、3–8 个 `keys`、`entry_ids`；数字、代码关键字与下划线标识符不进 keys；
 - `memory_recall` 把它作为第三条通道：归档 BM25 未放行时，用线索匹配窗口 keys。**只有摘要路由放行且至少一条原文与线索的加权覆盖率 ≥0.75 才补位**；注入的永远是原文条目（带 `session_id#seq` 出处），不是 summary/keys；
 - 摘要纯派生、不落盘，按索引规模缓存；`buildSessionSummaries(entries, { maxEntriesPerWindow })` 可单独调用，`saveSessionSummaries` / `loadSessionSummaries` 提供可选持久化。
@@ -223,5 +223,6 @@ archive.jsonl  原文归档（追加写）
 
 - 归档层：4 组「旧事实 → 新事实」更新题（居住城市、工作、早餐饮品、依赖工具）+ 2 组经验迁移题（near / far）；
 - 记忆卡层：手动 supersede 2 组、迁移 2 组、自动提炼遇同 `fact_key` 新值 1 组；
-- 当前基线（2026-12-24）：`update_hit@3 = 4/4`，但 `stale_answer = 2/4`（旧事实排在新事实前）、`update_answer_hit = 1/4`；手动 supersede 2/2 通过；**自动提炼同 `fact_key` 新值被当重复跳过，旧卡仍 valid**（`autoSuperseded=false`）；
-- `--strict` 当前失败（退出码 1），失败项与 P1-1 修复建议见 [`eval/DYNAMICS-RESULTS.md`](eval/DYNAMICS-RESULTS.md)。真实快照只做只读统计（38/699 用户轮次含更新线索，5.44%），未输出原文。
+- P1-1 修复后（2026-12-24）：`update_hit@3 = 4/4`、**`stale_answer = 0/4`**；`update_answer_hit = 1/4`（纯中文线索仍被原归档门控挡住，属于后续门控校准）；手动 supersede 2/2 通过；**自动提炼同 `fact_key` 新值会创建新卡并自动 supersede 旧卡**（`autoSuperseded=true`，旧卡退出召回与快照并写入 `valid_to`）；
+- 当前状态重排只在明确问「现在 / 目前 / 当前…」的线索上启用（180 天半衰期，floor 0.3，可由 `archiveIndex.currentStateHalfLifeDays` / `currentStateRecencyFloor` 调整）；问旧事时仍不惩罚年代；
+- **`node eval/dynamics-eval.mjs --strict` 已通过**；实现细节、前后对比与剩余边界见 [`eval/DYNAMICS-RESULTS.md`](eval/DYNAMICS-RESULTS.md)。真实快照只做只读统计（仅聚合数字，未输出原文）。

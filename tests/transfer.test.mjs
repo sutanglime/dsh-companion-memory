@@ -22,7 +22,7 @@ import {
 const FIXED = '2026-12-24T00:00:00.000Z'
 const FIXED2 = '2026-12-25T01:02:03.000Z'
 const EXPORT_NOW = '2026-12-25T01:02:03.000Z'
-const BASE_PERSONA = '鲸鱼娘：自称人家，称主人为主人，喜欢米饭'
+const BASE_PERSONA = '测试人格：温和、可靠、简洁'
 const CURRENT_STATE = '正在一起做记忆插件'
 
 let passed = 0
@@ -57,8 +57,8 @@ function makeRecord(id, overrides = {}) {
     scope_id: 'companion',
     fact_key: 'user.food',
     topic_id: 'food',
-    summary: '主人喜欢热干面',
-    source_refs: [{ event_id: 's#1', excerpt: '热干面' }],
+    summary: '用户喜欢番茄意面',
+    source_refs: [{ event_id: 's#1', excerpt: '番茄意面' }],
     created_at: FIXED,
     last_user_mention_at: FIXED,
     mention_events: [],
@@ -74,12 +74,12 @@ function makeRecord(id, overrides = {}) {
     facets: {
       types: ['preference'],
       occurred_time: { precision: 'unknown' },
-      places: [{ name: '武汉' }],
+      places: [{ name: '苏州' }],
       people: [],
-      objects: [{ name: '热干面' }],
+      objects: [{ name: '番茄意面' }],
       topics: ['饮食'],
     },
-    keywords: ['热干面', '武汉'],
+    keywords: ['番茄意面', '苏州'],
     links: [],
     ...overrides,
   }
@@ -97,27 +97,27 @@ async function buildSource(dir) {
   }
   await store.put(
     makeRecord('m-1', {
-      summary: '主人喜欢热干面',
-      keywords: ['热干面', '武汉'],
+      summary: '用户喜欢番茄意面',
+      keywords: ['番茄意面', '苏州'],
       links: ['m-2'],
       supersedes: 'm-2',
     }),
   )
   await store.put(
     makeRecord('m-2', {
-      summary: '主人以前在武汉',
+      summary: '用户以前在苏州',
       status: 'superseded',
       tier: 'cold',
       stage: 'cold',
       superseded_by: 'm-1',
       superseded_at: FIXED,
-      keywords: ['武汉'],
+      keywords: ['苏州'],
       links: ['m-1'],
     }),
   )
   await store.put(
     makeRecord('m-3', {
-      summary: '主人在做记忆插件',
+      summary: '用户在做记录整理',
       keywords: ['插件', '记忆'],
       links: ['m-1'],
     }),
@@ -175,8 +175,8 @@ await test('导出：format/format_version/continuity/历史卡/counts 完整；
     })
     assert.deepEqual(doc.records.map((record) => record.id), ['m-1', 'm-2', 'm-3'])
     assert.deepEqual(doc.counts, { records: 3, valid: 2, superseded: 1 })
-    assert.equal(doc.records[0].summary, '主人喜欢热干面')
-    assert.deepEqual(doc.records[0].keywords, ['热干面', '武汉'])
+    assert.equal(doc.records[0].summary, '用户喜欢番茄意面')
+    assert.deepEqual(doc.records[0].keywords, ['番茄意面', '苏州'])
     assert.deepEqual(doc.records[0].links, ['m-2'])
     assert.equal(doc.records[0].supersedes, 'm-2')
     assert.equal(doc.records[1].status, 'superseded')
@@ -185,9 +185,9 @@ await test('导出：format/format_version/continuity/历史卡/counts 完整；
     assert.deepEqual(doc.records[1].facets, {
       types: ['preference'],
       occurred_time: { precision: 'unknown' },
-      places: [{ name: '武汉' }],
+      places: [{ name: '苏州' }],
       people: [],
-      objects: [{ name: '热干面' }],
+      objects: [{ name: '番茄意面' }],
       topics: ['饮食'],
     })
     assert.equal(doc.records[2].owner_id, 'local-user')
@@ -220,8 +220,8 @@ await test('导出深拷贝：改导出对象不影响 store，改 store 不影�
     doc.records[1].links.push('ghost')
     doc.continuity.base_persona = '被篡改人格'
     const again = exportSoul(a, { now: EXPORT_NOW })
-    assert.equal(again.records[0].summary, '主人喜欢热干面')
-    assert.deepEqual(again.records[0].keywords, ['热干面', '武汉'])
+    assert.equal(again.records[0].summary, '用户喜欢番茄意面')
+    assert.deepEqual(again.records[0].keywords, ['番茄意面', '苏州'])
     assert.equal(again.records[0].facets.places.length, 1)
     assert.deepEqual(again.records[1].links, ['m-1'])
     assert.equal(again.continuity.base_persona, BASE_PERSONA)
@@ -229,7 +229,7 @@ await test('导出深拷贝：改导出对象不影响 store，改 store 不影�
     // 改 store 记录 → 已导出文档不受影响。
     a.records.get('m-1').keywords.push('源端后加词')
     a.state.entity.base_persona = '源端后改人格'
-    assert.deepEqual(doc.records[0].keywords, ['热干面', '武汉', '篡改词'])
+    assert.deepEqual(doc.records[0].keywords, ['番茄意面', '苏州', '篡改词'])
     assert.equal(doc.continuity.base_persona, '被篡改人格')
     // 且 store 里确实是调用方改后的值（导出没有冻结或回写）。
     assert.equal(a.records.get('m-1').keywords.includes('源端后加词'), true)
@@ -259,7 +259,7 @@ await test('serializeSoul/parseSoul 往返一致；parse 结果与输入不共�
 
     // 独立引用：改 parsed 不影响 doc。
     parsed.records[0].summary = '篡改'
-    assert.equal(doc.records[0].summary, '主人喜欢热干面')
+    assert.equal(doc.records[0].summary, '用户喜欢番茄意面')
 
     // 顶层多余字段被丢弃（向前兼容），但危险字段会在清洗阶段被拒绝。
     assert.deepEqual(validateSoul({ ...clone(doc), extra_meta: { any: 1 } }), doc)
@@ -318,7 +318,7 @@ await test('validateSoul 拒绝坏结构：格式/版本/时间/连续性/记录
     assertSoulError(() => validateSoul(bad((d) => { d.records[0].links = 'm-2' })), 'BAD_RECORD')
     assertSoulError(() => validateSoul(bad((d) => { d.records[0].links = ['m-2', 1] })), 'BAD_RECORD')
     assertSoulError(() => validateSoul(bad((d) => { d.records[0].links = [''] })), 'BAD_RECORD')
-    assertSoulError(() => validateSoul(bad((d) => { d.records[0].keywords = '热干面' })), 'BAD_RECORD')
+    assertSoulError(() => validateSoul(bad((d) => { d.records[0].keywords = '番茄意面' })), 'BAD_RECORD')
     assertSoulError(() => validateSoul(bad((d) => { d.records[0].keywords = ['ok', 2] })), 'BAD_RECORD')
     assertSoulError(() => validateSoul(bad((d) => { d.records[0].facets = [] })), 'BAD_RECORD')
     assertSoulError(() => validateSoul(bad((d) => { d.records[0].pinned = 'yes' })), 'BAD_RECORD')
@@ -349,10 +349,10 @@ await test('拒绝 __proto__/constructor/prototype 污染字段、非 JSON 值�
 
     // 嵌套在 record 里的 constructor / prototype / __proto__。
     const json = JSON.stringify(base)
-    const withConstructor = json.replace('"summary":"主人喜欢热干面"', '"summary":"主人喜欢热干面","constructor":{"x":1}')
+    const withConstructor = json.replace('"summary":"用户喜欢番茄意面"', '"summary":"用户喜欢番茄意面","constructor":{"x":1}')
     assert.notEqual(withConstructor, json)
     assertSoulError(() => parseSoul(withConstructor), 'FORBIDDEN_KEY')
-    const withPrototype = json.replace('"summary":"主人喜欢热干面"', '"summary":"主人喜欢热干面","prototype":"x"')
+    const withPrototype = json.replace('"summary":"用户喜欢番茄意面"', '"summary":"用户喜欢番茄意面","prototype":"x"')
     assertSoulError(() => parseSoul(withPrototype), 'FORBIDDEN_KEY')
     const withNestedProto = json.replace('"facets":{', '"facets":{"__proto__":{"x":1},')
     assertSoulError(() => parseSoul(withNestedProto), 'FORBIDDEN_KEY')
@@ -424,7 +424,7 @@ await test('replace 跨目录往返：连续性/关键词/links/superseded 历�
         assert.equal(b.state.entity.current_state, CURRENT_STATE)
         assert.equal(b.get('m-2').status, 'superseded')
         assert.equal(b.get('m-2').superseded_by, 'm-1')
-        assert.deepEqual(b.get('m-1').keywords, ['热干面', '武汉'])
+        assert.deepEqual(b.get('m-1').keywords, ['番茄意面', '苏州'])
         assert.deepEqual(b.get('m-1').links, ['m-2'])
         assert.deepEqual(b.get('m-3').links, ['m-1'])
 
@@ -622,7 +622,7 @@ await test('merge：相同 id 保留本机并报告冲突；空实体字段补�
       assert.deepEqual(target.get('m-2').links, ['m-1'])
       assert.equal(target.has('m-3'), true)
       assert.deepEqual(target.get('m-3').links, ['m-1'])
-      assert.deepEqual(target.get('m-1').keywords, ['热干面', '武汉'])
+      assert.deepEqual(target.get('m-1').keywords, ['番茄意面', '苏州'])
 
       // 实体：base 非空保留；current_state 空 → 用导入值补；补了字段 → state_version 提升、updated_at=now。
       assert.equal(target.state.entity.base_persona, '本机人格')
