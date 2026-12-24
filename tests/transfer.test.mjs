@@ -4,6 +4,7 @@
  * 全部使用临时目录 + 合成数据，不读取真实用户数据。
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,6 +21,7 @@ import {
 } from '../lib/transfer.js'
 
 const FIXED = '2026-12-24T00:00:00.000Z'
+const PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 const FIXED2 = '2026-12-25T01:02:03.000Z'
 const EXPORT_NOW = '2026-12-25T01:02:03.000Z'
 const BASE_PERSONA = '测试人格：温和、可靠、简洁'
@@ -166,7 +168,7 @@ await test('导出：format/format_version/continuity/历史卡/counts 完整；
     assert.equal(doc.format_version, SOUL_FORMAT_VERSION)
     assert.equal(doc.format_version, 1)
     assert.equal(doc.exported_at, EXPORT_NOW)
-    assert.equal(doc.plugin_version, '0.4.0')
+    assert.equal(doc.plugin_version, PACKAGE_VERSION)
     assert.deepEqual(doc.continuity, {
       base_persona: BASE_PERSONA,
       current_state: CURRENT_STATE,
