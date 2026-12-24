@@ -36,7 +36,7 @@ jobs:
           npm --version
           node -e "console.log('package version:', require('./package.json').version)"
 
-      - name: 自检（30 项固定用例）
+      - name: 自检（45 项固定用例）
         run: node selfcheck.mjs
 
       # npm 官方排错条目：package.json 的 repository.url 必须与 GitHub 仓库一致，
@@ -72,14 +72,14 @@ jobs:
 
       - name: 发布后校验
         if: steps.version.outputs.published == 'false'
-          run: |
-            for i in $(seq 1 20); do
-              if npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" version; then
-                npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" dist.tarball
-                exit 0
-              fi
-              echo "等待 npm 处理中... ($i/20)"
-              sleep 15
-            done
-            echo "::error::等待 5 分钟后 npm 上仍查不到该版本"
-            exit 1
+        run: |
+          for i in $(seq 1 20); do
+            if npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" version; then
+              npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" dist.tarball
+              exit 0
+            fi
+            echo "等待 npm 处理中... ($i/20)"
+            sleep 15
+          done
+          echo "::error::等待 5 分钟后 npm 上仍查不到该版本"
+          exit 1
