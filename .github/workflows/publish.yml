@@ -72,6 +72,14 @@ jobs:
 
       - name: 发布后校验
         if: steps.version.outputs.published == 'false'
-        run: |
-          npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" version
-          npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" dist.tarball
+          run: |
+            for i in $(seq 1 20); do
+              if npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" version; then
+                npm view "dsh-companion-memory@${{ steps.version.outputs.value }}" dist.tarball
+                exit 0
+              fi
+              echo "等待 npm 处理中... ($i/20)"
+              sleep 15
+            done
+            echo "::error::等待 5 分钟后 npm 上仍查不到该版本"
+            exit 1
