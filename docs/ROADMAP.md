@@ -81,7 +81,7 @@
 
 ### P2-5 记忆体 × Q群机器人「大肥鱼」：共享记忆中心与教导模式（计划中）
 
-> 状态：**计划中，尚未实现**（2026-12-25 立项草案）。
+> 状态：**进行中**（2026-12-25：M0 设计与 M1 作用域隔离核心已完成；M2 教导层 / M3 Q群适配 / M4 桥接与试点待做）。
 > 目标：让「大肥鱼的记忆体」（1:1 私聊/陪伴）与「Q群机器人」（群聊）**共用一个记忆中心**（同一套存储、检索、时间边、导出与审计能力），但**按作用域隔离**：共享的是中心，不是记忆池；同时新增**教导模式**，用可版本化、可回滚的行为原则引导大肥鱼向真善美成长，而不是通过重置记忆来解决问题。
 
 #### 边界与非目标
@@ -121,8 +121,8 @@
 
 | 阶段 | 内容 | 建议工期 |
 |---|---|---|
-| M0 设计 | 作用域/权限模型、教导卡 schema、群消息威胁模型、审计格式；写 ADR | 0.5–1 天 |
-| M1 核心隔离 | `MemoryStore` 多作用域命名空间；召回/快照/导出/导入全部带作用域；新增跨作用域零泄漏测试 | 1–2 天 |
+| ✅ M0 设计 | 作用域/权限模型、教导卡 schema、群消息威胁模型、审计格式；写 [ADR-001](ADR-001-memory-scope-isolation.md) | 0.5–1 天 |
+| ✅ M1 核心隔离 | `lib/scopes.js` + `lib/memory-center.js`：按作用域物理分目录、默认 private 兼容旧根目录；召回/快照天然按 store 隔离；按作用域导出/导入与审计；跨作用域导入拒绝测试 | 1–2 天 |
 | M2 教导层 | `teaching` 存储、优先级注入、版本/回滚、试运行与审批工具 | 1–2 天 |
 | M3 Q群适配 | QQ 群消息采集适配器（只写 `group:<id>`）、群内召回、管理员授权、限频与审计 | 2–3 天 |
 | M4 桥接与试点 | `shared` 提升/撤回、2 个群 + 1 个私聊试点、红队测试（提示注入/越权/跨群污染/导出泄漏） | 2–3 天 |
@@ -188,3 +188,5 @@
 - ✅ **灵魂导出 / 导入（BMAM，P2-4 前菜）**：`lib/transfer.js` + `memory_export` / `memory_import` 工具；导出连续性 + 全部记忆卡（含 superseded 历史），merge / replace 语义、replace 需 confirm+reason、悬空 links 清理、坏输入拒绝与失败回滚。不含 `archive.jsonl`（需另行迁移）。
 - ✅ **P1-1 冲突与时态**：`lib/extract.js` 自动提炼与 `memory_remember` 对同稳定 `fact_key` 的新值自动 supersede 旧卡（`types=event` / 带日期键不自动覆盖）；`valid_from/valid_to/superseded_by` 时间边；`lib/archive-index.js` 对「现在 / 目前…」类线索按 180 天半衰期重排、历史和旧事线索不惩罚年代。`eval/dynamics-eval.mjs --strict` 通过。
 - ✅ 自检补齐：`selfcheck.mjs` 53→63 项（真实导出导入 roundtrip、merge/冲突/幂等、会话摘要路由与 fallback、超长会话切窗、工具导出导入、P1-1 自动冲突/时间重排）；`tests/` 另有合成模块测试与 CI 步骤。
+- ✅ **P2-5 M0/M1（2026-12-25）**：[ADR-001](ADR-001-memory-scope-isolation.md) 锁定作用域模型与威胁模型；`lib/scopes.js` 作用域解析/校验/目录映射；`lib/memory-center.js` 按作用域物理隔离的 `MemoryCenter`（默认 private 兼容旧根目录，其余 `scopes/<kind>/<id>`）、按作用域导出/导入、append-only 审计；灵魂文档新增可选 `scope`（旧文档兼容）；`memory_import` 增加作用域校验。`tests/memory-center.test.mjs` 11 项；`selfcheck.mjs` 63→65 项。
+- ⏳ **P2-5 后续**：M2 教导层（`teaching` schema、优先级注入、试运行/审批/回滚）、M3 Q群大肥鱼适配器（待大肥鱼接入方式）、M4 `shared` 提升桥接与红队试点。

@@ -29,8 +29,10 @@ import {
 import { MemoryStore } from './lib/store.js'
 import { addLink, suggestLinks } from './lib/engine.js'
 import { buildSessionSummaries, loadSessionSummaries, recallViaSessions, routeSessions, saveSessionSummaries } from './lib/session-summaries.js'
-import { exportSoul, importSoul, serializeSoul, SoulError } from './lib/transfer.js'
+import { exportSoul, importSoul, parseSoul, serializeSoul, SoulError } from './lib/transfer.js'
 import { registerMemoryTools } from './lib/tools.js'
+import { MemoryCenter } from './lib/memory-center.js'
+import { DEFAULT_SCOPE, ScopeError, parseScope } from './lib/scopes.js'
 
 const DAY = 86400000
 const HOUR = 3600000
@@ -1128,6 +1130,50 @@ await check('ArchiveIndex：问当前状态时新陈述优先，问旧事时不�
   const byId = Object.fromEntries(history.candidates.map((candidate) => [candidate.id, candidate.score]))
   assert.equal(byId['a-old#1'], byId['b-new#1'])
   assert.equal(history.currentStateRerank, undefined)
+})
+
+await check('作用域（P2-5 M1）：解析与非法输入拒绝', () => {
+  assert.deepEqual(parseScope('Private:Local-User'), { scope: 'private:local-user', kind: 'private', id: 'local-user' })
+  assert.equal(parseScope('GROUP:123456').scope, 'group:123456')
+  for (const bad of ['', 'private:', 'private', 'other:x', 'group:../x', 'group:a/b', 'group:中文', 'a:b:c']) {
+    assert.throws(() => parseScope(bad), (error) => error instanceof ScopeError, `应拒绝 ${JSON.stringify(bad)}`)
+  }
+  assert.throws(() => parseScope(123), (error) => error instanceof ScopeError)
+})
+
+await check('共享记忆中心：作用域物理隔离、导出带 scope、跨作用域导入被拒绝', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'cm-center-'))
+  try {
+    const center = new MemoryCenter(root)
+    const priv = await center.storeFor(DEFAULT_SCOPE)
+    const group = await center.storeFor('group:123456')
+    await priv.put(record({ id: 'm-private', summary: '私聊里的蓝莓' }))
+    await group.put(record({ id: 'm-group', summary: '群里的蓝莓' }))
+    await priv.saveState()
+    await group.saveState()
+    assert.deepEqual(priv.list().map((r) => r.id), ['m-private'])
+    assert.deepEqual(group.list().map((r) => r.id), ['m-group'])
+    assert.equal(priv.get('m-group'), undefined)
+    assert.equal(group.get('m-private'), undefined)
+    assert.ok((await center.listScopes()).includes('group:123456'))
+
+    const privDoc = await center.exportScope(DEFAULT_SCOPE, { now: NOW })
+    assert.equal(privDoc.scope, DEFAULT_SCOPE)
+    assert.equal(parseSoul(serializeSoul(privDoc)).scope, DEFAULT_SCOPE)
+    await assert.rejects(
+      () => center.importScope('group:123456', privDoc, { mode: 'merge' }),
+      (error) => error instanceof ScopeError && error.code === 'SCOPE_MISMATCH',
+    )
+    assert.deepEqual(group.list().map((r) => r.id), ['m-group'])
+    const groupDoc = await center.exportScope('group:123456', { now: NOW })
+    assert.equal(groupDoc.scope, 'group:123456')
+    const audit = await center.readAudit()
+    assert.deepEqual(audit.map((entry) => entry.action), ['export', 'export'])
+    assert.ok(!JSON.stringify(audit).includes('蓝莓'))
+    assert.throws(() => parseScope('group:../../etc'), (error) => error instanceof ScopeError)
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
 })
 
 console.log('')
