@@ -6,7 +6,7 @@
  * 渐进冷却条件、冷召回禁止新近衰减、预算上限、归档正文抽取。
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -33,6 +33,7 @@ import { exportSoul, importSoul, parseSoul, serializeSoul, SoulError } from './l
 import { registerMemoryTools } from './lib/tools.js'
 import { MemoryCenter } from './lib/memory-center.js'
 import { DEFAULT_SCOPE, ScopeError, parseScope } from './lib/scopes.js'
+import { MEMORY_SCHEMA_VERSION, migrateRecordsDocument, normalizeRecord } from './lib/model.js'
 
 const DAY = 86400000
 const HOUR = 3600000
@@ -1132,7 +1133,7 @@ await check('ArchiveIndex：问当前状态时新陈述优先，问旧事时不�
   assert.equal(history.currentStateRerank, undefined)
 })
 
-await check('作用域（P2-5 M1）：解析与非法输入拒绝', () => {
+await check('作用域（P4-1 M1（原 P2-5））：解析与非法输入拒绝', () => {
   assert.deepEqual(parseScope('Private:Local-User'), { scope: 'private:local-user', kind: 'private', id: 'local-user' })
   assert.equal(parseScope('GROUP:123456').scope, 'group:123456')
   for (const bad of ['', 'private:', 'private', 'other:x', 'group:../x', 'group:a/b', 'group:中文', 'a:b:c']) {
@@ -1173,6 +1174,62 @@ await check('共享记忆中心：作用域物理隔离、导出带 scope、跨�
     assert.throws(() => parseScope('group:../../etc'), (error) => error instanceof ScopeError)
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('记忆体模型（P1-4）：旧记录补 schema_version 与 memory_type，未来版本不降级', () => {
+  const legacy = {
+    version: 1,
+    records: [
+      { id: 'm-model-fact', summary: '事实卡', status: 'valid', facets: { types: ['fact'] } },
+      { id: 'm-model-event', summary: '事件卡', status: 'valid', facets: { types: ['event'] } },
+      { id: 'm-model-howto', summary: '方法卡', status: 'valid', facets: { types: ['howto'] } },
+    ],
+  }
+  const migrated = migrateRecordsDocument(legacy)
+  assert.equal(migrated.version, MEMORY_SCHEMA_VERSION)
+  assert.equal(migrated.migrated, true)
+  assert.deepEqual(
+    migrated.records.map((r) => [r.id, r.schema_version, r.memory_type]),
+    [
+      ['m-model-fact', MEMORY_SCHEMA_VERSION, 'semantic'],
+      ['m-model-event', MEMORY_SCHEMA_VERSION, 'episodic'],
+      ['m-model-howto', MEMORY_SCHEMA_VERSION, 'procedural'],
+    ],
+  )
+  assert.equal(migrateRecordsDocument(legacy).changed, false)
+  const future = normalizeRecord({ id: 'm-future', summary: '未来卡', status: 'valid', schema_version: MEMORY_SCHEMA_VERSION + 3, memory_type: 'future_kind' })
+  assert.equal(future.schema_version, MEMORY_SCHEMA_VERSION + 3)
+  assert.equal(future.memory_type, 'future_kind')
+})
+
+await check('MemoryStore：旧 records.json 加载时迁移模型，下一次写入以 v2 落盘', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-model-store-'))
+  try {
+    await writeFile(
+      path.join(dir, 'records.json'),
+      JSON.stringify({
+        version: 1,
+        records: [{ id: 'm-legacy', summary: '旧卡', status: 'valid', tier: 'hot', facets: { types: ['howto'] }, keywords: [], links: [] }],
+      }),
+      'utf8',
+    )
+    const store = new MemoryStore(dir)
+    await store.load()
+    assert.equal(store.recordsMigratedFrom, 1)
+    assert.equal(store.recordsDocVersion, 2)
+    assert.equal(store.get('m-legacy').schema_version, 2)
+    assert.equal(store.get('m-legacy').memory_type, 'procedural')
+    await store.saveRecords()
+    const saved = JSON.parse(await readFile(path.join(dir, 'records.json'), 'utf8'))
+    assert.equal(saved.version, 2)
+    assert.equal(saved.records[0].memory_type, 'procedural')
+    const reopened = new MemoryStore(dir)
+    await reopened.load()
+    assert.equal(reopened.get('m-legacy').schema_version, 2)
+    assert.equal(reopened.recordsMigratedFrom, null)
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 })
 

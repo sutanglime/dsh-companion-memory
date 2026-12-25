@@ -194,7 +194,7 @@ archive.jsonl  原文归档（追加写）
 - 会话摘要层（按 40 条切窗的窗口摘要路由，作为 `memory_recall` 第三条受控通道）；
 - 灵魂导出 / 导入（`memory_export` / `memory_import`，含 merge / replace 语义与校验）；
 - Dynamics / Generalization 评测（状态更新、经验迁移、自动提炼冲突）与 P1-1：稳定 `fact_key` 自动冲突更新、`valid_from / valid_to` 时间边、当前状态线索的时间重排；
-- 自检 63 项（v0.5.0）；当前 main 在 P2-5 M1 后为 65 项（另含合成模块测试与 CI 步骤）。
+- 自检 63 项（v0.5.0）；当前 main 在 P1-4 模型 v2 与作用域隔离（P4-1 M1）后为 67 项（另含合成模块测试与 CI 步骤）。
 
 > 想做演示或发布视频？标题、分镜与隐私拍摄清单见 [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)。
 

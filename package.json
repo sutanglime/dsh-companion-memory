@@ -34,7 +34,7 @@
   },
   "scripts": {
     "selfcheck": "node selfcheck.mjs",
-    "test": "node selfcheck.mjs && node tests/session-summaries.test.mjs && node tests/transfer.test.mjs && node tests/dynamics.test.mjs && node tests/memory-center.test.mjs"
+    "test": "node selfcheck.mjs && node tests/session-summaries.test.mjs && node tests/transfer.test.mjs && node tests/dynamics.test.mjs && node tests/memory-center.test.mjs && node tests/model.test.mjs"
   },
   "dsh": {
     "bundle": {

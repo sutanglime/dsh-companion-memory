@@ -1,8 +1,8 @@
-# ADR-001：共享记忆中心的作用域隔离（P2-5 M0/M1）
+# ADR-001：共享记忆中心的作用域隔离（P4-1 M0/M1，原 P2-5）
 
 - 日期：2026-12-25
 - 状态：**已采纳（M0 设计 + M1 核心已实现）**
-- 关联：[docs/ROADMAP.md](ROADMAP.md) P2-5；实现：`lib/scopes.js`、`lib/memory-center.js`、`lib/transfer.js`（可选 `scope` 字段）
+- 关联：[docs/ROADMAP.md](ROADMAP.md) P4-1（原 P2-5，已降为远期低优先级）；实现：`lib/scopes.js`、`lib/memory-center.js`、`lib/transfer.js`（可选 `scope` 字段）
 - 背景：把「大肥鱼的记忆体」（1:1 私聊/陪伴）与「Q群机器人」（群聊）合并到同一个记忆中心，同时防止数据污染，并为「教导模式」留出规则层。
 
 ## 1. 问题与目标

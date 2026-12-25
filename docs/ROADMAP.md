@@ -52,12 +52,16 @@
 - 迁移到 SQLite FTS5 + 向量表（如 sqlite-vec）；增量更新；删除即时生效
 - 向量缓存与归档清理保持一致
 
-### P1-4 记忆类型与实体索引
-- semantic / episodic / procedural 三类
-- 实体表（people / places / objects）→ 实体检索
-- 记忆间链接（A-MEM 风格）
+### P1-4 记忆体结构与模型（优先）
 
----
+**目标：先把「记忆体」本身的地基做稳，再谈与 Q群合并。** 升级时只做加法，旧数据可迁移、可回退。
+
+- [x] 模型 v2（`lib/model.js`）：每条记录带 `schema_version` 与 `memory_type`（semantic / episodic / procedural，由旧 `facets.types` 派生）；`records.json` version 1→2 自动迁移、幂等，未来版本的记录不降级；`docs/MEMORY-MODEL.md` 记录字段契约与升级规则。
+- [ ] 记忆类型深化：semantic / episodic / procedural 在写入、召回与展示上的差异；类型与 `facets.types` 兼容；预留 `confidence`、`importance` 等可选字段。
+- [ ] 实体模型（people / places / objects / topics）：从 facets 建轻量实体索引与实体召回（不急着上图数据库）；A-MEM `links` 继续保留。
+- [ ] 扩展与迁移演练：`extensions` 扩展命名空间、旧数据升级、灵魂导出/导入往返、未来 schema 不降级、版本化迁移测试；新功能优先写入 `extensions` 或新增可选字段，不破坏既有字段语义。
+- [ ] 兼容旧数据与回退：迁移只发生在内存加载时、下一次写入落盘；保留迁移前备份/回退说明；确保 0.5.x 的 records.json、灵魂文档与导出格式仍可读。
+- 验收：模型文档 + 迁移/兼容测试 + 现有自检/评测不下降；合并计划（P4-1）只在模型稳定后才启动 M2/M3。
 
 ## P2 —— 中期（体验与生态）
 
@@ -79,9 +83,32 @@
 - 默认本地 embedding；敏感信息检测与脱敏
 - 静态加密；删除审计；跨机迁移策略
 
-### P2-5 记忆体 × Q群机器人「大肥鱼」：共享记忆中心与教导模式（计划中）
 
-> 状态：**进行中**（2026-12-25：M0 设计与 M1 作用域隔离核心已完成；M2 教导层 / M3 Q群适配 / M4 桥接与试点待做）。
+---
+
+## P3 —— 长期（探索）
+
+### P3-1 记忆图谱（实体-关系-时间）
+- Graphiti / A-MEM 风格：节点 + 边 + valid time；多跳召回与跨会话推理
+
+### P3-2 夜间整理 / 蒸馏（consolidation）
+- 定期把 hot 记忆摘要、合并、归档；模拟遗忘曲线
+- 层级摘要（细节 → 摘要 → 冷存）的质量评估
+
+### P3-3 多模态记忆
+- 图片 / 语音的引用索引（可结合 dsh-whale-audio 等）
+
+### P3-4 外部基准与发布
+- 适配 LoCoMo / LongMemEval / BEAM 等公开基准
+- 发布可复现 benchmark 与评测数据（隐私脱敏后）
+
+---
+
+## P4 —— 远期（合并计划，低优先级）
+
+### P4-1 记忆体 × Q群机器人「大肥鱼」：共享记忆中心与教导模式（低优先级）
+
+> 状态：**远期 · 低优先级**（2026-12-25 调整：暂缓合并，先完善 P1-4 记忆体结构与模型；M0 设计 + M1 作用域隔离核心已完成并作为通用基础保留，M2 教导层 / M3 Q群适配 / M4 桥接与试点暂缓）。
 > 目标：让「大肥鱼的记忆体」（1:1 私聊/陪伴）与「Q群机器人」（群聊）**共用一个记忆中心**（同一套存储、检索、时间边、导出与审计能力），但**按作用域隔离**：共享的是中心，不是记忆池；同时新增**教导模式**，用可版本化、可回滚的行为原则引导大肥鱼向真善美成长，而不是通过重置记忆来解决问题。
 
 #### 边界与非目标
@@ -141,25 +168,6 @@
 
 - **风险**：群聊提示注入/套取私人记忆；管理员误操作；跨群「借壳」共享；教导过度导致人格僵硬或说教；群规模差异带来成本与噪声；删除/撤回的合规边界。
 - **待拍板**：① 大肥鱼当前 Q群实现与接入方式（代码/协议/部署）② 基础人格是完全共享，还是只共享只读公共部分 ③ 教导由谁审批（仅所有者 / 群管理员 / 两级）④ 群原文保留多久、是否允许自动提炼记忆卡 ⑤ 是否允许跨群共享（建议默认禁止）。
-
----
-
-## P3 —— 长期（探索）
-
-### P3-1 记忆图谱（实体-关系-时间）
-- Graphiti / A-MEM 风格：节点 + 边 + valid time；多跳召回与跨会话推理
-
-### P3-2 夜间整理 / 蒸馏（consolidation）
-- 定期把 hot 记忆摘要、合并、归档；模拟遗忘曲线
-- 层级摘要（细节 → 摘要 → 冷存）的质量评估
-
-### P3-3 多模态记忆
-- 图片 / 语音的引用索引（可结合 dsh-whale-audio 等）
-
-### P3-4 外部基准与发布
-- 适配 LoCoMo / LongMemEval / BEAM 等公开基准
-- 发布可复现 benchmark 与评测数据（隐私脱敏后）
-
 ---
 
 ## 度量与里程碑
@@ -173,11 +181,11 @@
 | 记忆卡数 | 0 | 真实对话中自动积累 |
 | 全量向量构建 | ~15s / 1824 条 | 增量 < 100ms |
 
-**下一步（建议）**：P0-1 自动记忆卡提炼 + P0-2 评测扩容并行 —— 前者补上最大的功能空白，后者让后续每一步都有量化基准。
+**下一步（建议）**：先完善 **P1-4 记忆体结构与模型**（类型深化、实体索引、迁移与扩展契约），把预留升级空间做扎实；合并计划 P4-1（原 P2-5）移到远期，等模型稳定后再启动 M2 教导层与 M3 Q群适配。
 
 ---
 
-## 进度（2026-12-24）
+## 进度（2026-12-24 → 2026-12-25）
 
 - ✅ **P0-1 自动记忆卡提炼**：`lib/extract.js`（后台触发 `maybeExtract` + `memory_extract` 工具手动触发；出处逐字校验、fact_key/摘要去重、watermark、失败静默降级；`extract.enabled` 默认 false）。自检 46→51 项。
 - ✅ **P0-2 评测扩容**：34 关键词 + 34 改写 + 14 反例（原 16+16+6）；向量实现链路复测：关键词 accepted 33/34、items 31/34；改写 accepted 34/34、items 28/34；反例 0/14。**CI 门限仍待办**（评测用例含隐私，需要脱敏样本或外置）。
@@ -188,5 +196,6 @@
 - ✅ **灵魂导出 / 导入（BMAM，P2-4 前菜）**：`lib/transfer.js` + `memory_export` / `memory_import` 工具；导出连续性 + 全部记忆卡（含 superseded 历史），merge / replace 语义、replace 需 confirm+reason、悬空 links 清理、坏输入拒绝与失败回滚。不含 `archive.jsonl`（需另行迁移）。
 - ✅ **P1-1 冲突与时态**：`lib/extract.js` 自动提炼与 `memory_remember` 对同稳定 `fact_key` 的新值自动 supersede 旧卡（`types=event` / 带日期键不自动覆盖）；`valid_from/valid_to/superseded_by` 时间边；`lib/archive-index.js` 对「现在 / 目前…」类线索按 180 天半衰期重排、历史和旧事线索不惩罚年代。`eval/dynamics-eval.mjs --strict` 通过。
 - ✅ 自检补齐：`selfcheck.mjs` 53→63 项（真实导出导入 roundtrip、merge/冲突/幂等、会话摘要路由与 fallback、超长会话切窗、工具导出导入、P1-1 自动冲突/时间重排）；`tests/` 另有合成模块测试与 CI 步骤。
-- ✅ **P2-5 M0/M1（2026-12-25）**：[ADR-001](ADR-001-memory-scope-isolation.md) 锁定作用域模型与威胁模型；`lib/scopes.js` 作用域解析/校验/目录映射；`lib/memory-center.js` 按作用域物理隔离的 `MemoryCenter`（默认 private 兼容旧根目录，其余 `scopes/<kind>/<id>`）、按作用域导出/导入、append-only 审计；灵魂文档新增可选 `scope`（旧文档兼容）；`memory_import` 增加作用域校验。`tests/memory-center.test.mjs` 11 项；`selfcheck.mjs` 63→65 项。
-- ⏳ **P2-5 后续**：M2 教导层（`teaching` schema、优先级注入、试运行/审批/回滚）、M3 Q群大肥鱼适配器（待大肥鱼接入方式）、M4 `shared` 提升桥接与红队试点。
+- ✅ **P1-4 记忆体模型 v2（2026-12-25，优先项）**：`lib/model.js` 定义 `MEMORY_SCHEMA_VERSION = 2` 与 `memory_type`（semantic / episodic / procedural）；`MemoryStore` 加载旧 `records.json` 时原地迁移并幂等落盘为 version 2，未来版本记录/文档不降级；`normalizeRecord` 接入 `store.put`、自动提炼与灵魂导入；`extensions` 保留为未来能力的 JSON 命名空间；[docs/MEMORY-MODEL.md](MEMORY-MODEL.md) 记录字段契约、生命周期、升级/兼容规则与扩展位。`tests/model.test.mjs` 9 项；`selfcheck.mjs` 65→67 项。
+- ✅ **P4-1（原 P2-5）M0/M1（2026-12-25）**：[ADR-001](ADR-001-memory-scope-isolation.md) 锁定作用域模型与威胁模型；`lib/scopes.js` 作用域解析/校验/目录映射；`lib/memory-center.js` 按作用域物理隔离的 `MemoryCenter`（默认 private 兼容旧根目录，其余 `scopes/<kind>/<id>`）、按作用域导出/导入、append-only 审计；灵魂文档新增可选 `scope`（旧文档兼容）；`memory_import` 增加作用域校验。`tests/memory-center.test.mjs` 11 项；`selfcheck.mjs` 63→65 项。
+- ⏳ **P4-1 后续（低优先级，暂缓）**：M2 教导层（`teaching` schema、优先级注入、试运行/审批/回滚）、M3 Q群大肥鱼适配器（待大肥鱼接入方式）、M4 `shared` 提升桥接与红队试点；等 P1-4 记忆体结构与模型完善后再启动。
