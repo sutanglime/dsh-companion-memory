@@ -57,9 +57,9 @@
 **目标：先把「记忆体」本身的地基做稳，再谈与 Q群合并。** 升级时只做加法，旧数据可迁移、可回退。
 
 - [x] 模型 v2（`lib/model.js`）：每条记录带 `schema_version` 与 `memory_type`（semantic / episodic / procedural，由旧 `facets.types` 派生）；`records.json` version 1→2 自动迁移、幂等，未来版本的记录不降级；`docs/MEMORY-MODEL.md` 记录字段契约与升级规则。
-- [ ] 记忆类型深化：semantic / episodic / procedural 在写入、召回与展示上的差异；类型与 `facets.types` 兼容；预留 `confidence`、`importance` 等可选字段。
-- [ ] 实体模型（people / places / objects / topics）：从 facets 建轻量实体索引与实体召回（不急着上图数据库）；A-MEM `links` 继续保留。
-- [ ] 扩展与迁移演练：`extensions` 扩展命名空间、旧数据升级、灵魂导出/导入往返、未来 schema 不降级、版本化迁移测试；新功能优先写入 `extensions` 或新增可选字段，不破坏既有字段语义。
+- [x] 记忆类型深化（基础版）：`lib/type-policy.js` 识别显式方法/经历类线索并给对应 `memory_type` 加 0.05 boost（无显式意图零影响）；`memory_remember` 支持显式 `memory_type`；候选/条目展示 `memoryType` / `typeLabel`；`confidence` / `importance` 可选字段已预留并接入工具写入、模型规范化与灵魂校验。英文意图词、更细排序留后续。
+- [x] 实体模型（基础版）：`lib/entity-index.js` 从 facets 建轻量实体索引（规范化、最长匹配、拉丁整词边界）；`recallByCue` 返回 `entities` / `entityScore`，命中 ≥2 个实体作为 strong 增强；A-MEM `links` 保留。别名/跨维度合并留后续。
+- [x] 扩展与迁移演练：`extensions` 扩展命名空间、旧数据升级、灵魂导出/导入往返、未来 schema 不降级、版本化迁移测试均已覆盖；新功能优先写入 `extensions` 或新增可选字段，不破坏既有字段语义。
 - [ ] 兼容旧数据与回退：迁移只发生在内存加载时、下一次写入落盘；保留迁移前备份/回退说明；确保 0.5.x 的 records.json、灵魂文档与导出格式仍可读。
 - 验收：模型文档 + 迁移/兼容测试 + 现有自检/评测不下降；合并计划（P4-1）只在模型稳定后才启动 M2/M3。
 
@@ -197,5 +197,6 @@
 - ✅ **P1-1 冲突与时态**：`lib/extract.js` 自动提炼与 `memory_remember` 对同稳定 `fact_key` 的新值自动 supersede 旧卡（`types=event` / 带日期键不自动覆盖）；`valid_from/valid_to/superseded_by` 时间边；`lib/archive-index.js` 对「现在 / 目前…」类线索按 180 天半衰期重排、历史和旧事线索不惩罚年代。`eval/dynamics-eval.mjs --strict` 通过。
 - ✅ 自检补齐：`selfcheck.mjs` 53→63 项（真实导出导入 roundtrip、merge/冲突/幂等、会话摘要路由与 fallback、超长会话切窗、工具导出导入、P1-1 自动冲突/时间重排）；`tests/` 另有合成模块测试与 CI 步骤。
 - ✅ **P1-4 记忆体模型 v2（2026-12-25，优先项）**：`lib/model.js` 定义 `MEMORY_SCHEMA_VERSION = 2` 与 `memory_type`（semantic / episodic / procedural）；`MemoryStore` 加载旧 `records.json` 时原地迁移并幂等落盘为 version 2，未来版本记录/文档不降级；`normalizeRecord` 接入 `store.put`、自动提炼与灵魂导入；`extensions` 保留为未来能力的 JSON 命名空间；[docs/MEMORY-MODEL.md](MEMORY-MODEL.md) 记录字段契约、生命周期、升级/兼容规则与扩展位。`tests/model.test.mjs` 9 项；`selfcheck.mjs` 65→67 项。
+- ✅ **P1-4 类型策略 + 实体索引 + 可选字段（2026-12-25，续）**：`lib/type-policy.js`（显式方法/经历意图 → 对应类型 +0.05 boost，无意图零影响、strong 不变）；`lib/entity-index.js`（facets → 规范化实体表、最长匹配、整词边界，`recallByCue` 返回 entities/entityScore 并以 ≥2 实体命中增强 strong）；`model.js` 增加可选 `confidence` / `importance`（规范化/夹取/无效移除，灵魂校验严格 0..1）；`memory_remember` 支持 `memory_type`、`confidence`、`importance`，`memory_recall` / `memory_status` 输出类型、分值、实体。测试：entity-index 13、type-policy 15、model 9→15；`selfcheck.mjs` 67→70 项。
 - ✅ **P4-1（原 P2-5）M0/M1（2026-12-25）**：[ADR-001](ADR-001-memory-scope-isolation.md) 锁定作用域模型与威胁模型；`lib/scopes.js` 作用域解析/校验/目录映射；`lib/memory-center.js` 按作用域物理隔离的 `MemoryCenter`（默认 private 兼容旧根目录，其余 `scopes/<kind>/<id>`）、按作用域导出/导入、append-only 审计；灵魂文档新增可选 `scope`（旧文档兼容）；`memory_import` 增加作用域校验。`tests/memory-center.test.mjs` 11 项；`selfcheck.mjs` 63→65 项。
 - ⏳ **P4-1 后续（低优先级，暂缓）**：M2 教导层（`teaching` schema、优先级注入、试运行/审批/回滚）、M3 Q群大肥鱼适配器（待大肥鱼接入方式）、M4 `shared` 提升桥接与红队试点；等 P1-4 记忆体结构与模型完善后再启动。

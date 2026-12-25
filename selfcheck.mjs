@@ -1233,6 +1233,99 @@ await check('MemoryStore：旧 records.json 加载时迁移模型，下一次写
   }
 })
 
+await check('P1-4 类型策略：显式方法类线索只给方法卡加 boost，普通线索不加分', () => {
+  const facets = {
+    types: ['fact'],
+    occurred_time: { start: null, end: null, precision: 'unknown' },
+    places: [],
+    people: [],
+    objects: [],
+    topics: [],
+  }
+  const proc = record({ id: 'm-type-proc', memory_type: 'procedural', summary: '房间布置步骤：先清空桌面再分类', facets })
+  const sem = record({ id: 'm-type-sem', memory_type: 'semantic', summary: '房间布置步骤：先清空桌面再分类', facets })
+  const store = fakeStore([proc, sem])
+  const asked = recallByCue(store, '房间布置怎么做', config, NOW)
+  const askedById = Object.fromEntries(asked.candidates.map((candidate) => [candidate.id, candidate]))
+  assert.equal(asked.candidates[0].id, 'm-type-proc')
+  assert.equal(askedById['m-type-proc'].memoryType, 'procedural')
+  assert.equal(askedById['m-type-proc'].typeLabel, '方法')
+  assert.ok(askedById['m-type-proc'].matchScore > askedById['m-type-sem'].matchScore)
+  const plain = recallByCue(store, '房间布置', config, NOW)
+  const plainById = Object.fromEntries(plain.candidates.map((candidate) => [candidate.id, candidate]))
+  assert.equal(plainById['m-type-proc'].matchScore, plainById['m-type-sem'].matchScore)
+  assert.equal(plainById['m-type-proc'].typeBoost, 0)
+})
+
+await check('P1-4 实体索引：实体命中进入候选字段，多个实体命中优先', () => {
+  const facetsFor = (people, places) => ({
+    types: ['fact'],
+    occurred_time: { start: null, end: null, precision: 'unknown' },
+    places,
+    people,
+    objects: [],
+    topics: [],
+  })
+  const both = record({ id: 'm-entity-both', summary: '周末计划', facets: facetsFor([{ name: '小林' }], [{ name: '海边' }]) })
+  const onlyPlace = record({ id: 'm-entity-place', summary: '周末计划', facets: facetsFor([], [{ name: '海边' }]) })
+  const store = fakeStore([both, onlyPlace])
+  const result = recallByCue(store, '小林去海边', config, NOW)
+  const byId = Object.fromEntries(result.candidates.map((candidate) => [candidate.id, candidate]))
+  assert.ok(byId['m-entity-both'])
+  assert.ok(byId['m-entity-place'])
+  assert.equal(byId['m-entity-both'].entityScore, 1)
+  assert.equal(byId['m-entity-place'].entityScore, 0.5)
+  assert.deepEqual([...byId['m-entity-both'].entities].sort(), ['小林', '海边'])
+  assert.equal(result.candidates[0].id, 'm-entity-both')
+})
+
+await check('P1-4 工具：memory_remember 接受 memory_type / confidence / importance 并在召回输出中展示', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-model-tool-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    const { ctx, tools } = fakeToolCtx()
+    const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] }
+    registerMemoryTools(ctx, {
+      store,
+      config: resolveConfig({}),
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState,
+      archive: null,
+      archiveIndex: null,
+      vectorIndex: null,
+      extract: null,
+    })
+    const remember = tools.get('memory_remember')
+    const recalled = tools.get('memory_recall')
+    const invalid = await remember.execute({ summary: '错误分值', source_excerpt: '错误分值', confidence: 2 })
+    assert.equal(invalid.ok, false)
+    assert.equal(invalid.error.code, 'invalid_score')
+    const saved = await remember.execute({
+      summary: '装依赖前先激活虚拟环境',
+      source_excerpt: '装依赖前先激活虚拟环境',
+      memory_type: 'procedural',
+      confidence: 0.78,
+      importance: 0.9,
+    })
+    assert.equal(saved.ok, true)
+    assert.equal(saved.memoryType, 'procedural')
+    assert.equal(saved.typeLabel, '方法')
+    assert.equal(saved.confidence, 0.78)
+    assert.equal(saved.importance, 0.9)
+    const res = await recalled.execute({ cue: '装依赖之前要做什么' })
+    const item = res.items.find((entry) => entry.source === 'card')
+    assert.ok(item)
+    assert.equal(item.memoryType, 'procedural')
+    assert.equal(item.typeLabel, '方法')
+    assert.equal(item.confidence, 0.78)
+    assert.equal(item.importance, 0.9)
+    assert.ok(res.candidates.some((candidate) => candidate.source === 'card' && candidate.memoryType === 'procedural' && candidate.typeLabel === '方法'))
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
 console.log('')
 console.log(`自检结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) {

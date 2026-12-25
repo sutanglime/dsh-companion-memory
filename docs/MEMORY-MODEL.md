@@ -1,7 +1,7 @@
 # 记忆体结构与模型（P1-4）
 
 - 日期：2026-12-25
-- 状态：**模型 v2 已落地；类型深入与实体索引待做**
+- 状态：**模型 v2 已落地；类型策略、实体索引基础版与 `confidence / importance` 字段已落地；更深的类型/实体行为待评估**
 - 实现：`lib/model.js`、`lib/store.js`、`lib/extract.js`、`lib/transfer.js`
 - 关联：[docs/ROADMAP.md](ROADMAP.md) P1-4；[docs/ADR-001-memory-scope-isolation.md](ADR-001-memory-scope-isolation.md)（作用域）
 
@@ -19,7 +19,7 @@
 
 未来预留（尚未作为独立存储表）：
 - **教导层 `teaching`**：行为原则/边界/正反例，优先级高于普通记忆，可版本化、试运行、回滚（P4-1 M2，暂缓）；
-- **实体索引**：从 facets 建立 people / places / objects / topics 的轻量实体表（P1-4 后续）；
+- **实体索引**：从 facets 建立 people / places / objects / topics 的轻量实体表（P1-4 基础版已实现）；
 - **教学过程/反馈**：用于校准热度与门控的决策记录（P2-2）。
 
 ## 2. 记忆卡记录模型（schema_version = 2）
@@ -36,12 +36,29 @@
 | 时间有效边 | `valid_from`、`valid_to`、`supersedes`、`superseded_by`、`superseded_at` | 状态更新后旧卡保留历史但退出召回；`valid_to` 指向替代时间 |
 | 关联与扩展 | `links`、`extensions` | `links` 是 A-MEM 式双向关联（已知 id）；`extensions` 是预留的 JSON 对象命名空间 |
 
+**可选分数字段（v2 内扩展，尚未进入排序公式）**：
+- `confidence`、`importance`：0..1 的有限数；缺失时不添加，旧记录不膨胀；
+- `normalizeRecord` 对越界数夹取到 0..1，对非数字/NaN/Infinity 删除字段（宽容加载，避免坏数据崩溃）；
+- 灵魂 `validateSoul` 遇到存在的非法分值会抛 `SoulError('BAD_RECORD')`（严格导入）；导入/导出保留有效值；
+- 当前仅写入/导出/展示，不参与热度或召回打分，留给 P2-2 反馈校准使用；自动提炼暂不产出这两个字段。
+
 **`memory_type` 映射（兼容旧数据）**：
 - `facets.types` 含 `howto` / `procedure` / `skill` → `procedural`（做事方法/技能）；
 - 否则含 `event` / `experience` → `episodic`（有时间的经历/事件）；
 - 否则 → `semantic`（事实/偏好/概念）。
 
 新卡可以显式给 `memory_type`（合法值优先）；旧的只有 `facets.types` 的卡在加载时自动补齐。
+
+**类型在召回/展示上的当前行为（轻量、保守）**：
+- 写入：`memory_remember` 可显式传 `memory_type`；自动提炼与旧卡沿用 `facets.types` 推导；
+- 召回：只在 cue 有**显式类型意图**时给小 boost（`TYPE_MATCH_BOOST = 0.05`）：方法类（怎么/如何/步骤/方法…）只给 `procedural` 卡、经历类（什么时候/那次/当时/日期…）只给 `episodic` 卡；无显式意图（如普通“房间布置”）boost=0，原分数不变；
+- `strong` 判定保持原规则（维度命中 ≥2 或原文引用），但实体索引命中 ≥2 个不同实体也会视为 strong 增强；boost 只影响同一 strong 桶内的排序；
+- 展示：召回候选/条目与 `memory_status` 输出 `memoryType`、`typeLabel`（事实 / 经历 / 方法）；快照行暂不改变格式以控制 token 预算。
+
+**实体索引（轻量，P1-4）**：
+- `lib/entity-index.js` 从 facets 的 people / places / objects / topics 建立实体表（`kind:norm`）；
+- 纯 CJK 子串匹配、拉丁/数字整词边界、最长优先不重叠、默认忽略 <2 字符实体名；
+- `recallByCue` 返回 `entities` 与 `entityScore`（记录拥有的命中实体 / 线索命中的去重实体），实体命中作为 strong/排序增强信号；不把实体表整表写入快照。
 
 **`extensions` 约定**：
 - 必须是普通 JSON 对象；不要放无法序列化的值/循环引用；当前不强制写入；
@@ -94,21 +111,23 @@
 | 未来能力 | 预留位置 | 约定 |
 |---|---|---|
 | 教导模式（原则/正反例/回滚） | 独立 `teaching` 表/文件 + 作用域；记录可带 `extensions.teachingRefs` | 不改普通记忆卡语义，不删历史 |
-| 实体索引（人/地/物/话题） | 从现有 `facets` 派生轻量索引，或新表 | facets 是事实源，索引可重建 |
-| 置信度 / 重要性 / 来源权重 | 记录可选字段或 `extensions` | 先加可选字段并给默认值，再进入召回公式 |
+| 置信度 / 重要性 / 来源权重 | 记录可选字段 `confidence` / `importance`（已加，尚未进入公式） | 先加可选字段并给默认值，再进入召回公式 |
+| 实体索引（人/地/物/话题） | `lib/entity-index.js` 从 facets 派生（已加基础版） | facets 是事实源，索引可重建 |
 | 跨作用域共享（shared） | `MemoryCenter` + 授权/审计；记录可带 `extensions.sharedFrom` | 默认拒绝，显式授权，逐条可撤回 |
 | 外部归档/多模态引用 | `extensions.refs` 存 URI/哈希/位置 | 不在卡片正文存二进制；可重建 |
 
 ## 8. 验收 / 当前测试
 
-- `tests/model.test.mjs`：记忆类型推导、单条规范化、未来版本不降级、records 文档 v1→v2 迁移、内存/落盘/重读、`MemoryStore.put` 规范化、`buildExtractionRecord` 新字段、灵魂导出/导入与旧灵魂补全（9 项）。
+- `tests/model.test.mjs`：记忆类型推导、单条规范化、未来版本不降级、records 文档 v1→v2 迁移、内存/落盘/重读、`MemoryStore.put` 规范化、`buildExtractionRecord` 新字段、灵魂导出/导入与旧灵魂补全、`confidence` / `importance` 规范化与严格校验（15 项）。
+- `tests/entity-index.test.mjs`：规范化、facets 提取、valid/superseded 过滤、最长匹配/整词边界、评分与召回（13 项）。
+- `tests/type-policy.test.mjs`：显式意图识别、boost 范围与同桶排序、无意图零影响、标签与纯度（15 项）。
 - `tests/memory-center.test.mjs`：作用域隔离与按作用域导入导出（11 项，P4-1 M1）。
-- `selfcheck.mjs`：模型迁移 + store 升级固定用例（当前 67 项）；`npm test` 全过。
+- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具集成固定用例（当前 70 项）；`npm test` 全过。
 - `dynamics-eval --strict` 仍通过（P1-1 冲突/时间逻辑不受模型字段影响）。
 
 ## 9. 后续（按优先级）
 
-1. **类型深化**：semantic / episodic / procedural 在召回排序、快照展示和手动工具中的差异（当前只在模型字段与导出中体现）；
-2. **实体索引**：从 facets 建轻量实体表与实体召回（不急着上图数据库）；
-3. **反馈与置信度**：为 `confidence / importance` 预留字段并接入 P2-2 校准；
+1. **类型深化（下一轮）**：评估类型 boost 在真实评测集上的收益与误伤，补充英文/更多中文意图词；按需在快照展示类型标签，但要守住 token 预算；
+2. **实体索引（下一轮）**：考虑实体别名/规范化合并（跨维度同名、简称）、与 `keywords` 的关系，以及按实体去重的候选展示；
+3. **反馈与置信度**：`confidence / importance` 已预留并可在工具写入；后续接入 P2-2 反馈校准与召回公式（需评测验证）；
 4. **P4-1 合并计划（低优先级）**：等模型稳定后再启动 M2 教导层、M3 Q群适配、M4 桥接；M0/M1 已完成的部分作为通用基础保留。

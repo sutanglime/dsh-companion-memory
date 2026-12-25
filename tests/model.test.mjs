@@ -12,14 +12,16 @@ import {
   LEGACY_MEMORY_SCHEMA_VERSION,
   MEMORY_SCHEMA_VERSION,
   MEMORY_TYPES,
+  UNIT_SCORE_FIELDS,
   deriveMemoryType,
   migrateRecordsDocument,
   normalizeRecord,
+  normalizeUnitScore,
 } from '../lib/model.js'
 import { MemoryStore } from '../lib/store.js'
 import { buildExtractionRecord } from '../lib/extract.js'
 import { resolveConfig } from '../lib/engine.js'
-import { exportSoul, importSoul, serializeSoul } from '../lib/transfer.js'
+import { SoulError, exportSoul, importSoul, serializeSoul, validateSoul } from '../lib/transfer.js'
 
 const NOW = Date.parse('2026-12-25T12:00:00.000Z')
 let passed = 0
@@ -280,6 +282,333 @@ await test('灵魂导出保留 schema_version/memory_type/extensions；旧灵魂
     await importSoul(c, legacyDoc, { mode: 'merge', now: NOW })
     assert.equal(c.get(card.id).schema_version, 2)
     assert.equal(c.get(card.id).memory_type, 'procedural')
+  })
+})
+
+console.log('可选字段 confidence / importance（v2 内可选扩展）')
+await test('normalizeUnitScore：0/1/小数/越界夹取/NaN/Infinity/非数字/undefined/null', () => {
+  assert.deepEqual([...UNIT_SCORE_FIELDS], ['confidence', 'importance'])
+  assert.equal(MEMORY_SCHEMA_VERSION, 2)
+  // 合法范围：原样返回。
+  assert.equal(normalizeUnitScore(0), 0)
+  assert.equal(normalizeUnitScore(1), 1)
+  assert.equal(normalizeUnitScore(0.42), 0.42)
+  // 越界：夹到 [0, 1]，不丢弃。
+  assert.equal(normalizeUnitScore(1.5), 1)
+  assert.equal(normalizeUnitScore(Number.MAX_SAFE_INTEGER), 1)
+  assert.equal(normalizeUnitScore(-0.2), 0)
+  assert.equal(normalizeUnitScore(-Number.MAX_SAFE_INTEGER), 0)
+  // 非有限数与 NaN：视为无效。
+  assert.equal(normalizeUnitScore(Number.NaN), undefined)
+  assert.equal(normalizeUnitScore(Infinity), undefined)
+  assert.equal(normalizeUnitScore(-Infinity), undefined)
+  // 非数字：视为无效，不抛错，也不做字符串转数字。
+  for (const value of ['0.5', '1', 'x', '', true, false, {}, [], [0.5], () => 0.5, 0n, Symbol('s')]) {
+    assert.equal(normalizeUnitScore(value), undefined, `应把 ${String(value)} 视为无效`)
+  }
+  // 缺失：undefined / null。
+  assert.equal(normalizeUnitScore(undefined), undefined)
+  assert.equal(normalizeUnitScore(null), undefined)
+  // 不抛错：任意输入都不应该让加载流程崩溃。
+  assert.doesNotThrow(() => normalizeUnitScore({ valueOf() { throw new Error('boom') } }))
+})
+
+await test('normalizeRecord：confidence/importance 有效值夹取、无效删除、缺失不添加、未来记录不动、保留 extensions', () => {
+  // 越界有效数：夹取并写回；其他字段与 extensions 保留；原地返回同一对象。
+  const raw = record({ confidence: 1.5, importance: -0.2, extensions: { future: { keep: true } } })
+  const out = normalizeRecord(raw)
+  assert.equal(out, raw)
+  assert.equal(out.confidence, 1)
+  assert.equal(out.importance, 0)
+  assert.deepEqual(out.extensions, { future: { keep: true } })
+  assert.equal(out.schema_version, MEMORY_SCHEMA_VERSION)
+  assert.equal(out.memory_type, 'semantic')
+
+  // 无效值：删除字段，不污染记录；幂等。
+  const bad = record({ confidence: 'high', importance: Number.NaN, extensions: { keep: 1 } })
+  normalizeRecord(bad)
+  assert.equal('confidence' in bad, false)
+  assert.equal('importance' in bad, false)
+  assert.deepEqual(bad.extensions, { keep: 1 })
+  const snapshot = JSON.stringify(bad)
+  normalizeRecord(bad)
+  assert.equal(JSON.stringify(bad), snapshot)
+
+  // 非数字 / null / ±Infinity 在内存对象里也要清掉。
+  for (const value of [null, Infinity, -Infinity, Number.NaN, true, {}, '0.3']) {
+    const dirty = record({ confidence: value, importance: value })
+    normalizeRecord(dirty)
+    assert.equal('confidence' in dirty, false, `confidence=${String(value)} 应被移除`)
+    assert.equal('importance' in dirty, false, `importance=${String(value)} 应被移除`)
+  }
+  const nullish = record({ confidence: null, importance: undefined })
+  normalizeRecord(nullish)
+  assert.equal('confidence' in nullish, false)
+  assert.equal('importance' in nullish, false)
+
+  // 缺失不添加（可选字段，旧记录不膨胀）；合法边界 0 / 1 / 小数保留原值。
+  const plain = record()
+  normalizeRecord(plain)
+  assert.equal('confidence' in plain, false)
+  assert.equal('importance' in plain, false)
+  const kept = record({ confidence: 0, importance: 0.25 })
+  normalizeRecord(kept)
+  assert.equal(kept.confidence, 0)
+  assert.equal(kept.importance, 0.25)
+  const one = record({ confidence: 1, importance: 1 })
+  normalizeRecord(one)
+  assert.equal(one.confidence, 1)
+  assert.equal(one.importance, 1)
+
+  // 未来版本记录完全不改：即使分值越界/非法也不夹取、不删除、不改其他字段。
+  const future = record({
+    schema_version: MEMORY_SCHEMA_VERSION + 1,
+    confidence: 7,
+    importance: 'x',
+    extensions: { v: 'future' },
+  })
+  const beforeFuture = JSON.stringify(future)
+  normalizeRecord(future)
+  assert.equal(JSON.stringify(future), beforeFuture)
+  assert.equal(future.confidence, 7)
+  assert.equal(future.importance, 'x')
+  assert.deepEqual(future.extensions, { v: 'future' })
+})
+
+await test('migrateRecordsDocument：confidence/importance 夹取、删除无效值、缺失不添加且 changed 准确', () => {
+  const doc = {
+    version: LEGACY_MEMORY_SCHEMA_VERSION,
+    records: [
+      record({ id: 'm-clamp', confidence: 1.25, importance: -0.4 }),
+      record({ id: 'm-bad', confidence: 'high', importance: Number.NaN }),
+      record({ id: 'm-none' }),
+    ],
+  }
+  const result = migrateRecordsDocument(doc)
+  assert.equal(result.version, MEMORY_SCHEMA_VERSION)
+  assert.equal(result.migrated, true)
+  assert.equal(result.changed, true)
+  const [clamp, bad, none] = result.records
+  assert.equal(clamp.confidence, 1)
+  assert.equal(clamp.importance, 0)
+  assert.equal('confidence' in bad, false)
+  assert.equal('importance' in bad, false)
+  assert.equal('confidence' in none, false)
+  assert.equal('importance' in none, false)
+
+  // 幂等：已经迁移/规范化过的记录第二次不再报告 changed。
+  const again = migrateRecordsDocument({ version: MEMORY_SCHEMA_VERSION, records: result.records })
+  assert.equal(again.version, MEMORY_SCHEMA_VERSION)
+  assert.equal(again.migrated, false)
+  assert.equal(again.changed, false)
+  assert.equal(again.records[0].confidence, 1)
+  assert.equal(again.records[0].importance, 0)
+
+  // 只有可选字段被夹取/删除时，changed 也要如实为 true。
+  const onlyScoreFix = migrateRecordsDocument({
+    version: MEMORY_SCHEMA_VERSION,
+    records: [record({ schema_version: MEMORY_SCHEMA_VERSION, memory_type: 'semantic', confidence: 2 })],
+  })
+  assert.equal(onlyScoreFix.changed, true)
+  assert.equal(onlyScoreFix.records[0].confidence, 1)
+
+  // 无分值的普通记录：不因可选字段而虚报改写。
+  const plain = migrateRecordsDocument({
+    version: MEMORY_SCHEMA_VERSION,
+    records: [record({ schema_version: MEMORY_SCHEMA_VERSION, memory_type: 'semantic' })],
+  })
+  assert.equal(plain.changed, false)
+  assert.equal('confidence' in plain.records[0], false)
+})
+
+await test('旧 records.json 的 confidence/importance：加载时夹取有效值、删除无效值、缺失不添加，落盘重读一致', async () => {
+  await withTemp(async (dir) => {
+    const legacy = {
+      version: 1,
+      updated_at: '2026-12-20T00:00:00.000Z',
+      records: [
+        { id: 'm-old-plain', summary: '旧卡：无分值', status: 'valid', tier: 'hot', facets: { types: ['fact'] }, keywords: [], links: [] },
+        { id: 'm-old-valid', summary: '旧卡：带有效分值', status: 'valid', tier: 'hot', facets: { types: ['fact'] }, keywords: [], links: [], confidence: 0.6, importance: 1 },
+        { id: 'm-old-out', summary: '旧卡：越界与坏值', status: 'valid', tier: 'hot', facets: { types: ['fact'] }, keywords: [], links: [], confidence: 1.8, importance: 'high' },
+        { id: 'm-old-null', summary: '旧卡：null 与负数', status: 'valid', tier: 'hot', facets: { types: ['fact'] }, keywords: [], links: [], confidence: null, importance: -0.5 },
+      ],
+    }
+    await writeFile(path.join(dir, 'records.json'), JSON.stringify(legacy), 'utf8')
+    const store = new MemoryStore(dir)
+    await store.load()
+
+    const plain = store.get('m-old-plain')
+    assert.equal(plain.schema_version, 2)
+    assert.equal('confidence' in plain, false)
+    assert.equal('importance' in plain, false)
+    const valid = store.get('m-old-valid')
+    assert.equal(valid.confidence, 0.6)
+    assert.equal(valid.importance, 1)
+    const out = store.get('m-old-out')
+    assert.equal(out.confidence, 1)
+    assert.equal('importance' in out, false)
+    const nul = store.get('m-old-null')
+    assert.equal('confidence' in nul, false)
+    assert.equal(nul.importance, 0)
+
+    // 落盘后重新读取，规则保持一致（迁移幂等）。
+    await store.saveRecords()
+    const saved = JSON.parse(await readFile(path.join(dir, 'records.json'), 'utf8'))
+    assert.equal(saved.version, 2)
+    const savedPlain = saved.records.find((r) => r.id === 'm-old-plain')
+    assert.equal('confidence' in savedPlain, false)
+    assert.equal('importance' in savedPlain, false)
+    const savedOut = saved.records.find((r) => r.id === 'm-old-out')
+    assert.equal(savedOut.confidence, 1)
+    assert.equal('importance' in savedOut, false)
+    const reopened = new MemoryStore(dir)
+    await reopened.load()
+    assert.equal(reopened.get('m-old-valid').confidence, 0.6)
+    assert.equal(reopened.get('m-old-valid').importance, 1)
+    assert.equal('importance' in reopened.get('m-old-out'), false)
+    assert.equal('confidence' in reopened.get('m-old-plain'), false)
+    assert.equal(reopened.get('m-old-null').importance, 0)
+  })
+})
+
+await test('灵魂导出/导入：保留有效 confidence/importance；旧灵魂缺字段不补；往返一致', async () => {
+  await withTemp(async (dir) => {
+    const a = new MemoryStore(path.join(dir, 'a'))
+    await a.load()
+    await a.put(record({ id: 'm-score', confidence: 0.75, importance: 0 }))
+    await a.put(record({ id: 'm-plain' }))
+    await a.saveState()
+    const doc = exportSoul(a, { now: NOW })
+    const withScore = doc.records.find((r) => r.id === 'm-score')
+    assert.equal(withScore.confidence, 0.75)
+    assert.equal(withScore.importance, 0)
+    const plain = doc.records.find((r) => r.id === 'm-plain')
+    assert.equal('confidence' in plain, false)
+    assert.equal('importance' in plain, false)
+
+    // 序列化文本 → 导入新目录（replace），有效值原样保留。
+    const b = new MemoryStore(path.join(dir, 'b'))
+    await b.load()
+    await importSoul(b, serializeSoul(doc), { mode: 'replace', confirm: true, reason: '可选字段往返测试', now: NOW })
+    assert.equal(b.get('m-score').confidence, 0.75)
+    assert.equal(b.get('m-score').importance, 0)
+    assert.equal('confidence' in b.get('m-plain'), false)
+    assert.equal('importance' in b.get('m-plain'), false)
+
+    // 再导出：除 exported_at 外与首次导出一致（roundtrip）。
+    const docB = exportSoul(b, { now: '2030-01-01T00:00:00.000Z' })
+    assert.equal(docB.records.find((r) => r.id === 'm-score').confidence, 0.75)
+    assert.equal(docB.records.find((r) => r.id === 'm-score').importance, 0)
+    const { exported_at: _exportedA, ...coreA } = doc
+    const { exported_at: _exportedB, ...coreB } = docB
+    assert.deepEqual(coreB, coreA)
+
+    // 旧灵魂（记录里没有这两个字段）：导入仍兼容，且不补默认值、导出也不凭空出现。
+    const legacyDoc = JSON.parse(serializeSoul(doc))
+    for (const item of legacyDoc.records) {
+      delete item.confidence
+      delete item.importance
+    }
+    const c = new MemoryStore(path.join(dir, 'c'))
+    await c.load()
+    await importSoul(c, legacyDoc, { mode: 'merge', now: NOW })
+    assert.equal(c.get('m-score').schema_version, 2)
+    assert.equal('confidence' in c.get('m-score'), false)
+    assert.equal('importance' in c.get('m-score'), false)
+    const legacyExport = exportSoul(c, { now: NOW })
+    assert.equal(legacyExport.records.some((r) => 'confidence' in r || 'importance' in r), false)
+  })
+})
+
+await test('validateSoul/importSoul：存在但非法的 confidence/importance 抛 SoulError BAD_RECORD 且不改 store', async () => {
+  await withTemp(async (dir) => {
+    const a = new MemoryStore(path.join(dir, 'src'))
+    await a.load()
+    await a.put(record({ id: 'm-score', confidence: 0.5, importance: 0.5 }))
+    await a.saveState()
+    const base = exportSoul(a, { now: NOW })
+
+    // 合法边界值通过校验并原样保留（validateSoul 不夹取、不改写）。
+    for (const [confidence, importance] of [[0, 0], [1, 1], [0.5, 0.25]]) {
+      const d = structuredClone(base)
+      d.records[0].confidence = confidence
+      d.records[0].importance = importance
+      const out = validateSoul(d)
+      assert.equal(out.records[0].confidence, confidence)
+      assert.equal(out.records[0].importance, importance)
+    }
+    // 省略这两个字段的旧文档仍合法。
+    const omitted = structuredClone(base)
+    delete omitted.records[0].confidence
+    delete omitted.records[0].importance
+    const omittedOut = validateSoul(omitted)
+    assert.equal('confidence' in omittedOut.records[0], false)
+    assert.equal('importance' in omittedOut.records[0], false)
+
+    const badValues = [
+      ['confidence', 2],
+      ['confidence', -0.01],
+      ['confidence', 'x'],
+      ['confidence', '0.5'],
+      ['confidence', null],
+      ['confidence', true],
+      ['confidence', Number.NaN],
+      ['confidence', Infinity],
+      ['confidence', -Infinity],
+      ['importance', 1.0001],
+      ['importance', -1],
+      ['importance', '0.5'],
+      ['importance', {}],
+      ['importance', null],
+      ['importance', Number.NaN],
+      ['importance', Infinity],
+    ]
+    for (const [field, value] of badValues) {
+      const d = structuredClone(base)
+      d.records[0][field] = value
+      assert.throws(() => validateSoul(d), (error) => {
+        assert.ok(error instanceof SoulError, `${field}=${String(value)} 应抛 SoulError`)
+        assert.equal(error.code, 'BAD_RECORD', `${field}=${String(value)} 应抛 BAD_RECORD，实际 ${error.code}`)
+        return true
+      })
+    }
+    // 坏值不能被夹取/忽略后混入：校验失败时不返回任何结果。
+    const clampedAttempt = structuredClone(base)
+    clampedAttempt.records[0].confidence = 1.01
+    assert.throws(() => validateSoul(clampedAttempt), (error) => error instanceof SoulError && error.code === 'BAD_RECORD')
+
+    // 导入侧：非法分值整份拒绝，不半导入、不触碰目标 store。
+    const target = new MemoryStore(path.join(dir, 'dst'))
+    await target.load()
+    await target.put(record({ id: 'm-keep', summary: '本机保留' }))
+    await target.saveState()
+    const beforeRecords = JSON.stringify(target.list())
+    const beforeEntity = JSON.stringify(target.state.entity)
+    const nastyValues = [
+      { id: 'm-new-1', confidence: 2 },
+      { id: 'm-new-2', confidence: 'x' },
+      { id: 'm-new-3', confidence: Number.NaN },
+      { id: 'm-new-4', importance: Infinity },
+      { id: 'm-new-5', importance: null },
+    ]
+    for (const nasty of nastyValues) {
+      const d = structuredClone(base)
+      d.records = [structuredClone(base.records[0]), record({ id: nasty.id, status: 'valid' })]
+      Object.assign(d.records[1], nasty)
+      d.counts = { records: d.records.length }
+      await assert.rejects(importSoul(target, d, { mode: 'replace', confirm: true, reason: '非法分值测试' }), (error) => {
+        assert.ok(error instanceof SoulError, `${JSON.stringify(nasty)} 应抛 SoulError`)
+        assert.equal(error.code, 'BAD_RECORD', `${JSON.stringify(nasty)} 应抛 BAD_RECORD，实际 ${error.code}`)
+        return true
+      })
+      // JSON 文本路径同样拒绝（NaN/Infinity 经 JSON.stringify 变成 null，仍是非法分值）。
+      const text = JSON.stringify(d)
+      await assert.rejects(importSoul(target, text, { mode: 'merge' }), (error) => error instanceof SoulError && error.code === 'BAD_RECORD')
+    }
+    assert.equal(JSON.stringify(target.list()), beforeRecords)
+    assert.deepEqual(target.state.entity, JSON.parse(beforeEntity))
+    assert.equal(target.has('m-new-1'), false)
+    assert.equal(target.get('m-keep').summary, '本机保留')
   })
 })
 

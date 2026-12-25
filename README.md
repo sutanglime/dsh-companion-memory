@@ -62,10 +62,11 @@
 
 ## 工具
 
-- `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引、`keywords`；按共享关键词/主题自动建立双向 `links`）。新建卡若同时提供稳定的 `fact_key`，会自动把同键旧卡标记 `superseded`（事件 / 带日期键除外）。
+- `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引、`keywords`；按共享关键词/主题自动建立双向 `links`）。新建卡若同时提供稳定的 `fact_key`，会自动把同键旧卡标记 `superseded`（事件 / 带日期键除外）。可选 `memory_type`（semantic / episodic / procedural）与 `confidence` / `importance`（0–1，预留给反馈校准）。
 - `memory_recall` — 按用户线索检索冷库，**三条通道一起查**：记忆卡（带维度索引、强精确匹配优先）、
   归档原文（BM25 词法，返回命中片段）与会话摘要层（归档词法没放行时的受控补位，要求命中原文与线索
-  加权覆盖率 ≥0.75）。注入的永远是带出处的原文条目。返回 `matched` / `ambiguous` / `not_found`，
+  加权覆盖率 ≥0.75）。注入的永远是带出处的原文条目。候选/条目带 `memoryType`、`typeLabel` 与实体匹配信息；
+  显式「方法/经历」类线索会给对应类型的卡片 0.05 的 boost（普通线索不变）。返回 `matched` / `ambiguous` / `not_found`，
   候选与正文共用 ≤3 条、≤480 tokens。
 - `memory_forget` — `delete`（连归档副本一起清）、`supersede`（更正并保留旧版本）、
   `recall_only`（问到再说）、`unpin`、`allow_normal`。
@@ -194,7 +195,7 @@ archive.jsonl  原文归档（追加写）
 - 会话摘要层（按 40 条切窗的窗口摘要路由，作为 `memory_recall` 第三条受控通道）；
 - 灵魂导出 / 导入（`memory_export` / `memory_import`，含 merge / replace 语义与校验）；
 - Dynamics / Generalization 评测（状态更新、经验迁移、自动提炼冲突）与 P1-1：稳定 `fact_key` 自动冲突更新、`valid_from / valid_to` 时间边、当前状态线索的时间重排；
-- 自检 63 项（v0.5.0）；当前 main 在 P1-4 模型 v2 与作用域隔离（P4-1 M1）后为 67 项（另含合成模块测试与 CI 步骤）。
+- 自检 63 项（v0.5.0）；当前 main 在 P1-4 模型 v2、类型策略、实体索引与作用域隔离（P4-1 M1）后为 70 项（另含合成模块测试与 CI 步骤）。
 
 > 想做演示或发布视频？标题、分镜与隐私拍摄清单见 [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)。
 
