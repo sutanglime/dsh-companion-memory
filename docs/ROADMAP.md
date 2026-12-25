@@ -1,9 +1,10 @@
 # dsh-companion-memory 开发路线图（P0 → P3）
 
-> 基线：**v0.5.0**（2026-12-24 发布）
+> 基线：**v0.6.0**（2026-12-26 发布）
 > 已有：全自动对话归档、冷热分层与渐进冷却、记忆卡工具（remember / recall / forget / continuity / archive / export / import / status）、
 > 归档 BM25 检索 + 可选 **bge-small-zh-v1.5 向量通道**（RRF 融合 + 向量门控）、预算受限记忆快照、
-> 自动记忆卡提炼、会话摘要层、灵魂导出 / 导入、P1-1 自动冲突更新与当前状态时间重排。
+> 自动记忆卡提炼、会话摘要层、灵魂导出 / 导入、P1-1 自动冲突更新与当前状态时间重排、
+> 记忆体模型 v2、类型策略与实体索引、记忆体检、opt-in 成长回顾、作用域隔离核心、注入缓存前缀优化。
 > 评测：`eval/`（34 关键词题 + 34 改写题 + 14 反例；冻结快照 `eval-snapshot-2026-12-24.jsonl`；另有合成 Dynamics / Generalization 评测 `dynamics-eval.mjs`）。
 > 参考资料目录：`..\dsh-companion-memory-refs\`
 

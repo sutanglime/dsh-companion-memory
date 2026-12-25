@@ -193,6 +193,16 @@ archive.jsonl  原文归档（追加写）
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
 
+## 版本更新（v0.6.0，2026-12-26）
+
+- 共享记忆中心作用域隔离核心（`lib/memory-center.js`、`lib/scopes.js`、ADR-001）：按作用域物理隔离，灵魂可带可选 `scope`，导入时校验作用域；
+- 记忆体模型 v2：`schema_version = 2`、`memory_type`（semantic / episodic / procedural）、可选 `confidence` / `importance`；旧 `records.json` 自动迁移且幂等；类型策略与轻量实体索引增强召回；
+- 记忆体检 `memory_checkup`：只读检查重复 `fact_key`、近重复摘要、悬空 links、缺出处、时间线/分值/类型异常、快照预算与固定事实超限；
+- 成长回顾 `memory_recap`：`growthRecap.enabled` 默认关闭（opt-in），到期且非安静时段才自动注入（≤400 字，不读原文归档）；
+- 注入缓存审计与前缀格式优化：版本号 / 条数 / token 用量移入尾部 `■ 快照统计`，`■ 本线索召回` 保持最后一段；合成基准内容区稳定前缀 514 字符（约 314 tokens），仅版本号变化时公共前缀 522 字符（旧格式约 90 字符）；
+- `memory_recall`：未降级时省略 `degraded` 字段；只有弱候选、没有接受条目时返回 `not_found`（候选保留），有接受条目且卡片并列时返回 `ambiguous`；`memory_remember` 未提供的 `confidence` / `importance` 也不再返回 null；
+- 自检 75 项通过；模块测试、`npm test`、缓存审计与 `eval/dynamics-eval.mjs --strict` 通过（自检 63 项为 v0.5.0 基线）。
+
 ## 版本更新（v0.5.0，2026-12-24）
 
 - 自动记忆卡提炼（`extract`，默认关闭）与召回评测集扩容；
@@ -200,7 +210,7 @@ archive.jsonl  原文归档（追加写）
 - 会话摘要层（按 40 条切窗的窗口摘要路由，作为 `memory_recall` 第三条受控通道）；
 - 灵魂导出 / 导入（`memory_export` / `memory_import`，含 merge / replace 语义与校验）；
 - Dynamics / Generalization 评测（状态更新、经验迁移、自动提炼冲突）与 P1-1：稳定 `fact_key` 自动冲突更新、`valid_from / valid_to` 时间边、当前状态线索的时间重排；
-- 自检 63 项（v0.5.0）；当前 main 在 P1-4、记忆体检、成长回顾、作用域隔离与前缀格式优化后为 75 项（另含合成模块测试与 CI 步骤）。
+- 自检 63 项（v0.5.0）。
 
 > 想做演示或发布视频？标题、分镜与隐私拍摄清单见 [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)。
 
