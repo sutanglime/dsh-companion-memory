@@ -71,9 +71,9 @@
 - 多语言/长文支持评估
 
 ### P2-2 召回反馈闭环 + 管理界面
-- 用户对回忆的反馈（对 / 不对 / 不记得）→ 门控阈值自校准
-- 记忆管理：查看、编辑、忘记（UI 或工具）
-- 现状只有 6 个 memory_* 工具，无可视化
+- ✅ 记忆体检 `memory_checkup`（2026-12-25，先行）：只读检查重复 `fact_key` / 近重复摘要 / 悬空 links / 缺出处 / 时间线 / 分值类型 / 快照预算，输出问题与建议；不修改记忆。
+- [ ] 用户对回忆的反馈（对 / 不对 / 不记得）→ 门控阈值自校准（`confidence` / `importance` 字段已预留）
+- [ ] 记忆管理：可视化管理界面/图谱/看板（工具层已有 remember/recall/forget/checkup/recap）
 
 ### P2-3 与 dsh-world 的边界与协同
 - dsh-world 有自己的一套记忆（archive.sqlite / memory_find / 跨会话记忆）
@@ -92,6 +92,7 @@
 - Graphiti / A-MEM 风格：节点 + 边 + valid time；多跳召回与跨会话推理
 
 ### P3-2 夜间整理 / 蒸馏（consolidation）
+- ✅ 先行（2026-12-25）：opt-in 成长回顾 `memory_recap` + 可选自动注入（默认关闭、安静时段不打扰、无变化静默推进）；不含 LLM 摘要/自动合并。
 - 定期把 hot 记忆摘要、合并、归档；模拟遗忘曲线
 - 层级摘要（细节 → 摘要 → 冷存）的质量评估
 
@@ -198,5 +199,8 @@
 - ✅ 自检补齐：`selfcheck.mjs` 53→63 项（真实导出导入 roundtrip、merge/冲突/幂等、会话摘要路由与 fallback、超长会话切窗、工具导出导入、P1-1 自动冲突/时间重排）；`tests/` 另有合成模块测试与 CI 步骤。
 - ✅ **P1-4 记忆体模型 v2（2026-12-25，优先项）**：`lib/model.js` 定义 `MEMORY_SCHEMA_VERSION = 2` 与 `memory_type`（semantic / episodic / procedural）；`MemoryStore` 加载旧 `records.json` 时原地迁移并幂等落盘为 version 2，未来版本记录/文档不降级；`normalizeRecord` 接入 `store.put`、自动提炼与灵魂导入；`extensions` 保留为未来能力的 JSON 命名空间；[docs/MEMORY-MODEL.md](MEMORY-MODEL.md) 记录字段契约、生命周期、升级/兼容规则与扩展位。`tests/model.test.mjs` 9 项；`selfcheck.mjs` 65→67 项。
 - ✅ **P1-4 类型策略 + 实体索引 + 可选字段（2026-12-25，续）**：`lib/type-policy.js`（显式方法/经历意图 → 对应类型 +0.05 boost，无意图零影响、strong 不变）；`lib/entity-index.js`（facets → 规范化实体表、最长匹配、整词边界，`recallByCue` 返回 entities/entityScore 并以 ≥2 实体命中增强 strong）；`model.js` 增加可选 `confidence` / `importance`（规范化/夹取/无效移除，灵魂校验严格 0..1）；`memory_remember` 支持 `memory_type`、`confidence`、`importance`，`memory_recall` / `memory_status` 输出类型、分值、实体。测试：entity-index 13、type-policy 15、model 9→15；`selfcheck.mjs` 67→70 项。
+- ✅ **P2-2 先行：记忆体检（2026-12-25）**：`lib/checkup.js` + `memory_checkup` 工具（只读；重复 fact_key、近重复、悬空 links、缺出处、superseded/valid_to 不一致、类型/分值覆盖、快照预算/pin overflow、ongoing 过期等）；问题稳定排序/去重、最该做的建议、输出上限与截断提示；`tests/checkup.test.mjs` 17 项。
+- ✅ **P3-2 先行：opt-in 成长回顾（2026-12-25）**：`lib/growth-recap.js` + `memory_recap` 工具；`growthRecap.enabled` 默认 false，启用后到期且不在安静时段时才自动注入独立 context 块（≤400 字），无变化静默推进 `last_recap_at`；手动工具可指定 `days` / `mark_seen:false`；不读原文归档、不输出 source_excerpt；`tests/growth-recap.test.mjs` 18 项。
+- ✅ **注入缓存友好性审计（2026-12-25）**：`lib/injection-cache.js` + `scripts/cache-audit.mjs`（合成数据）；状态不变时稳定前缀 571 字符（约 330 tokens，占 369-token 快照约 89%），召回段始终在尾部；连续性/版本号/条数变化会让公共前缀缩到约 90 字符；默认渲染格式暂不改，后续可把易变数字移到尾部。`tests/injection-cache.test.mjs` 31 项；`selfcheck.mjs` 70→73 项。
 - ✅ **P4-1（原 P2-5）M0/M1（2026-12-25）**：[ADR-001](ADR-001-memory-scope-isolation.md) 锁定作用域模型与威胁模型；`lib/scopes.js` 作用域解析/校验/目录映射；`lib/memory-center.js` 按作用域物理隔离的 `MemoryCenter`（默认 private 兼容旧根目录，其余 `scopes/<kind>/<id>`）、按作用域导出/导入、append-only 审计；灵魂文档新增可选 `scope`（旧文档兼容）；`memory_import` 增加作用域校验。`tests/memory-center.test.mjs` 11 项；`selfcheck.mjs` 63→65 项。
 - ⏳ **P4-1 后续（低优先级，暂缓）**：M2 教导层（`teaching` schema、优先级注入、试运行/审批/回滚）、M3 Q群大肥鱼适配器（待大肥鱼接入方式）、M4 `shared` 提升桥接与红队试点；等 P1-4 记忆体结构与模型完善后再启动。

@@ -34,6 +34,7 @@ import { registerMemoryTools } from './lib/tools.js'
 import { MemoryCenter } from './lib/memory-center.js'
 import { DEFAULT_SCOPE, ScopeError, parseScope } from './lib/scopes.js'
 import { MEMORY_SCHEMA_VERSION, migrateRecordsDocument, normalizeRecord } from './lib/model.js'
+import { RECAP_DEFAULTS, buildRecap, isQuietTime, isRecapDue } from './lib/growth-recap.js'
 
 const DAY = 86400000
 const HOUR = 3600000
@@ -1321,6 +1322,112 @@ await check('P1-4 工具：memory_remember 接受 memory_type / confidence / imp
     assert.equal(item.confidence, 0.78)
     assert.equal(item.importance, 0.9)
     assert.ok(res.candidates.some((candidate) => candidate.source === 'card' && candidate.memoryType === 'procedural' && candidate.typeLabel === '方法'))
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('memory_checkup：只读体检能发现重复 fact_key、悬空 links 与缺出处', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-checkup-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    await store.put(record({ id: 'm-dup-a', fact_key: 'user.city', summary: '用户现在住在甲市' }))
+    await store.put(record({ id: 'm-dup-b', fact_key: 'user.city', summary: '用户现在住在乙市' }))
+    await store.put(record({ id: 'm-bad-link', summary: '链接坏掉的卡', links: ['m-missing'], source_refs: [] }))
+    await store.saveState()
+    const beforeRecords = JSON.stringify(store.list())
+    const beforeState = JSON.stringify(store.state)
+    const { ctx, tools } = fakeToolCtx()
+    registerMemoryTools(ctx, {
+      store,
+      config: resolveConfig({}),
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState: { items: [] },
+      archive: null,
+      archiveIndex: null,
+      vectorIndex: null,
+      extract: null,
+    })
+    const checkup = tools.get('memory_checkup')
+    assert.ok(checkup)
+    const report = await checkup.execute({})
+    assert.equal(report.ok, true)
+    assert.equal(report.healthy, false)
+    const codes = report.issues.map((issue) => issue.code)
+    assert.ok(codes.includes('duplicate_fact_key'))
+    assert.ok(codes.includes('dangling_link'))
+    assert.ok(codes.includes('missing_source'))
+    assert.equal(typeof report.summary, 'string')
+    assert.ok(report.summary.length > 0)
+    // 只读：体检不得改 records/state，也不得跑生命周期写回。
+    assert.equal(JSON.stringify(store.list()), beforeRecords)
+    assert.equal(JSON.stringify(store.state), beforeState)
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('成长回顾（P3-2）：默认 opt-in 关闭、安静时段与到期规则、文本不泄露来源原文', () => {
+  const now = Date.parse('2026-12-25T12:00:00+08:00')
+  assert.equal(RECAP_DEFAULTS.enabled, false)
+  assert.equal(isRecapDue({ now, lastRecapAt: null, enabled: false, intervalDays: 7 }).due, false)
+  assert.equal(isRecapDue({ now, lastRecapAt: now - 8 * DAY, enabled: true, intervalDays: 7 }).due, true)
+  assert.equal(isRecapDue({ now, lastRecapAt: now - 6 * DAY, enabled: true, intervalDays: 7 }).due, false)
+  assert.equal(isQuietTime(Date.parse('2026-12-25T23:30:00+08:00'), { quietStartHour: 23, quietEndHour: 7, timezone: 'Asia/Shanghai' }), true)
+  assert.equal(isQuietTime(now, { quietStartHour: 23, quietEndHour: 7, timezone: 'Asia/Shanghai' }), false)
+  const recent = new Date(now - 2 * DAY).toISOString()
+  const recap = buildRecap({
+    records: [
+      record({
+        id: 'm-recap-1',
+        summary: '近期养成了早睡的习惯',
+        source_refs: [{ event_id: 'e1', excerpt: 'SOURCE-EXCERPT-SENTINEL' }],
+        created_at: recent,
+        last_user_mention_at: recent,
+      }),
+    ],
+    continuity: { base_persona: '测试人格', current_state: '最近在调整作息', state_version: 3, updated_at: recent },
+    now,
+    since: now - 7 * DAY,
+  })
+  assert.equal(recap.counts.newCards, 1)
+  assert.ok(recap.text.includes('近期养成了早睡的习惯'))
+  assert.ok(!recap.text.includes('SOURCE-EXCERPT-SENTINEL'))
+  assert.ok(recap.text.length > 0 && recap.text.length <= 4000)
+})
+
+await check('memory_recap 工具：生成回顾并维护 last_recap_at；mark_seen=false 不落盘', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-recap-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    const recent = new Date(Date.now() - DAY).toISOString()
+    await store.put(record({ id: 'm-recap-tool', summary: '最近开始每天散步', created_at: recent, last_user_mention_at: recent }))
+    await store.saveState()
+    const { ctx, tools } = fakeToolCtx()
+    registerMemoryTools(ctx, {
+      store,
+      config: resolveConfig({}),
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState: { items: [] },
+      archive: null,
+      archiveIndex: null,
+      vectorIndex: null,
+      extract: null,
+    })
+    const recapTool = tools.get('memory_recap')
+    assert.ok(recapTool)
+    const first = await recapTool.execute({ days: 7 })
+    assert.equal(first.ok, true)
+    assert.equal(first.marked, true)
+    assert.ok(first.text.includes('每天散步'))
+    assert.ok(store.state.last_recap_at)
+    const afterFirst = store.state.last_recap_at
+    const second = await recapTool.execute({ days: 7, mark_seen: false })
+    assert.equal(second.ok, true)
+    assert.equal(second.marked, false)
+    assert.equal(store.state.last_recap_at, afterFirst)
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
