@@ -5,22 +5,49 @@
 ![selfcheck](https://github.com/sutanglime/dsh-companion-memory/actions/workflows/selfcheck.yml/badge.svg)
 ![license](https://img.shields.io/badge/license-MIT-blue.svg)
 
-陪伴 AI 的**冷热分层记忆** DSH 插件：全自动对话归档、旧事渐进冷存、按用户线索从冷库召回，
-并在每轮请求发出前用一个**有预算上限的记忆快照**替换掉"每次都重读全部旧对话"。
+陪伴 AI 的**本地长期记忆** DSH 插件：每轮自动归档对话，旧事渐进冷存、按线索想起；需要时只注入一小块有预算的记忆快照，并在事实被更新时让旧记忆自动失效。**不是把上下文窗口撑得更大，而是让该记住的记住、该想起的想起。**
 
 设计思路来自公开方案
 [`Companion-AI-Memory-Context-Token-Optimization`](https://github.com/ARCHEON999/Companion-AI-Memory-Context-Token-Optimization)。
 本插件是**独立实现**：代码与提示词均为自行编写，未复制上游文本或代码。
 上游仓库未声明 LICENSE，再分发时请保留本说明并自行评估。
 
-## 版本更新（v0.5.0，2026-12-24）
+## 30 秒看懂
 
-- 自动记忆卡提炼（`extract`，默认关闭）与召回评测集扩容；
-- A-MEM 式 `keywords` / 双向 `links` 关联；
-- 会话摘要层（按 40 条切窗的窗口摘要路由，作为 `memory_recall` 第三条受控通道）；
-- 灵魂导出 / 导入（`memory_export` / `memory_import`，含 merge / replace 语义与校验）；
-- Dynamics / Generalization 评测（状态更新、经验迁移、自动提炼冲突）与 P1-1：稳定 `fact_key` 自动冲突更新、`valid_from / valid_to` 时间边、当前状态线索的时间重排；
-- 自检 63 项（另含合成模块测试与 CI 步骤）。
+- **会记住**：每轮用户与助手的对话自动归档到本地；工具结果、系统消息与推理不入档。
+- **不撑爆**：每轮只注入有预算上限的记忆快照（默认 1600 tokens，三桶互不借用）；旧事不会因为年头久被丢掉，需要时按线索从冷库取回。
+- **会成长**：记忆卡保存事实、偏好、事件、做事方法；关键词/主题自动建双向链接；同一事实被更新时旧卡自动失效并保留历史。
+- **可带走**：人格与全部记忆卡可导出/导入为一份「灵魂」JSON；数据默认只在本机。
+
+## 30 秒演示（合成示例）
+
+> 下面是用合成数据做的示意，实际是否回忆由模型按工具说明调用 `memory_recall` 决定。
+
+```text
+会话 A（新会话）
+你：帮我记一下，我周末想去海边看日出。
+助手：好，记下了。
+
+几天后，会话 B（另一个新会话）
+你：我周末原本打算做什么来着？
+助手：（调用 memory_recall，命中「周末 / 海边 / 日出」）
+     你之前说周末想去海边看日出，原话来自 12 月 20 日的归档。
+```
+
+换个会话、过几天再问，旧事仍能按线索取回；正常聊天时不会把整段历史塞进上下文。
+
+## 快速开始
+
+1. 在 DSH 的插件管理里安装 `dsh-companion-memory`（`plugin_manager` 的 `install_bundle`，target 填 `dsh-companion-memory`，或在插件市场搜索启用）。需要 DSH ≥ 0.2.0、Node ≥ 22。
+2. 装好后正常聊天即可：对话自动归档；首次可让助手调用 `memory_archive` 的 `backfill` 回填历史轮次（默认关闭，按需执行）。
+3. 需要人格与相处状态时，用 `memory_continuity` 写入基础人格与当前状态；需要自动提炼记忆卡时，再开启 `extract`（默认关闭）。
+
+> 默认即可工作：不配置模型也能归档与按线索召回。`extract` 与向量通道默认关闭，按需启用。
+
+## 适合谁
+
+- **适合**：长期使用 AI 陪伴、希望它跨会话记得你的偏好/约定/旧事，又不想每轮把全部历史塞进提示词；重视本地存储与可迁移；使用 DSH 的用户。
+- **不太适合**：把它当通用知识库 RAG、多模态记忆或云端多端同步服务；或者期待「零配置自动学会一切」（自动提炼默认关闭，召回由模型按线索调用工具）。
 
 ## 它做什么
 
@@ -111,11 +138,11 @@ archiveIndex:
 
 ## 自动记忆卡提炼（v0.5.0 起）
 
-`records.json` 过去是空的，召回依赖归档原文。`extract` 开启后，会用当前模型从**新归档轮次**里自动提炼记忆卡：
+`extract` 开启后，会用当前模型从**新归档轮次**里自动提炼记忆卡（默认关闭）：
 
 - 触发：每写入一轮归档后检查；新归档 ≥ `minEntries`（默认 8）且距上次 ≥ `cooldownMs`（默认 10 分钟）才跑一次；
 - **出处可核验**：`source_excerpt` 必须能在对应归档条目里逐字找到，否则丢弃；
-- 去重：`fact_key` 相同或摘要词法相似度 ≥ 0.72 的跳过；
+- 去重与冲突：带稳定 `fact_key` 的新值会自动让同键旧卡失效（旧卡标记 `superseded`，保留历史与 `valid_from / valid_to`）；`event` 类型、带日期键或仅摘要词法相似度 ≥ 0.72 的仍按重复跳过；
 - 成功后才推进 `extract_watermark`（按会话记录 seq）；失败不推进，下次重试；
 - 失败静默降级（只写日志），不影响正常对话。
 
@@ -159,6 +186,17 @@ archive.jsonl  原文归档（追加写）
   不要把 `$DSH_HOME/companion-memory/` 一起打包发出去。插件是代码，记忆是隐私。
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
+
+## 版本更新（v0.5.0，2026-12-24）
+
+- 自动记忆卡提炼（`extract`，默认关闭）与召回评测集扩容；
+- A-MEM 式 `keywords` / 双向 `links` 关联；
+- 会话摘要层（按 40 条切窗的窗口摘要路由，作为 `memory_recall` 第三条受控通道）；
+- 灵魂导出 / 导入（`memory_export` / `memory_import`，含 merge / replace 语义与校验）；
+- Dynamics / Generalization 评测（状态更新、经验迁移、自动提炼冲突）与 P1-1：稳定 `fact_key` 自动冲突更新、`valid_from / valid_to` 时间边、当前状态线索的时间重排；
+- 自检 63 项（另含合成模块测试与 CI 步骤）。
+
+> 想做演示或发布视频？标题、分镜与隐私拍摄清单见 [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)。
 
 ## 已知边界（诚实说明）
 
