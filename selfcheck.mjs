@@ -934,6 +934,7 @@ await check('memory_recall：归档词法未放行时，会话摘要通道补位
     assert.ok(result.items.every((item) => item.source === 'session' && item.id.startsWith('s1#')))
     assert.ok(result.items[0].excerpt.includes('南京'))
     assert.equal(result.candidates.some((candidate) => candidate.source === 'session'), true)
+    assert.equal(Object.hasOwn(result, 'degraded'), false, '正常命中时不应带 degraded 字段')
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
@@ -1315,6 +1316,10 @@ await check('P1-4 工具：memory_remember 接受 memory_type / confidence / imp
     assert.equal(saved.typeLabel, '方法')
     assert.equal(saved.confidence, 0.78)
     assert.equal(saved.importance, 0.9)
+    const plainSaved = await remember.execute({ summary: '普通记忆：用户喜欢晴天。', source_excerpt: '普通记忆：用户喜欢晴天。' })
+    assert.equal(plainSaved.ok, true)
+    assert.equal(Object.hasOwn(plainSaved, 'confidence'), false, '未提供 confidence 时应省略字段')
+    assert.equal(Object.hasOwn(plainSaved, 'importance'), false, '未提供 importance 时应省略字段')
     const res = await recalled.execute({ cue: '装依赖之前要做什么' })
     const item = res.items.find((entry) => entry.source === 'card')
     assert.ok(item)
@@ -1465,7 +1470,7 @@ await check('快照渲染：易变数字移入尾部统计，召回保持最后�
   assert.ok(degraded.includes('｜降级 archive_index_disabled）'))
 })
 
-await check('memory_recall：只有弱候选、没有接受条目时返回 not_found；degraded 为 null', async () => {
+await check('memory_recall：只有弱候选、没有接受条目时返回 not_found；degraded 未降级时省略', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'cm-recall-weak-'))
   try {
     const store = new MemoryStore(dir)
@@ -1495,7 +1500,7 @@ await check('memory_recall：只有弱候选、没有接受条目时返回 not_f
     assert.equal(result.status, 'not_found')
     assert.ok(result.candidates.length > 0, '弱候选仍应保留在 candidates 中')
     assert.equal(result.channels.archive.accepted, false)
-    assert.equal(result.degraded, null)
+    assert.equal(Object.hasOwn(result, 'degraded'), false, '未降级时不应输出 degraded 字段（null 会违反输出 schema）')
     assert.equal(recallState.degraded, null)
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
