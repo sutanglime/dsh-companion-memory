@@ -4,9 +4,9 @@
  * 运行：node scripts/cache-audit.mjs
  *
  * 只使用系统临时目录（mkdtemp）+ 合成记忆卡 + 合成连续性状态；绝不读取真实数据目录、不读 git/环境里的记忆数据。
- * 流程：MemoryStore 写合成卡 → 同一 store 按时间推进调用 buildSnapshot + renderSnapshotText 生成 7 个轮次样本
- *       （无召回 / 无召回 / 召回「蓝莓」/ 无召回 / 召回「书架」/ 连续性更新后无召回 / 连续性更新后召回），
- *       分别审计「状态不变」和「连续性更新后」两组样本 → 打印报告 → 删除临时目录。
+ * 流程：MemoryStore 写合成卡 → 同一 store 按时间推进调用 buildSnapshot + renderSnapshotText 生成 8 个轮次样本
+ *       （无召回 / 无召回 / 召回「蓝莓」/ 无召回 / 召回「书架」/ 仅版本号变化 / 连续性更新后无召回 / 连续性更新后召回），
+ *       分别审计「状态不变」「仅版本号变化」「连续性更新后」样本 → 打印报告 → 删除临时目录。
  * 退出码：正常为 0；异常为 1（错误打印到 stderr）。
  */
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -67,7 +67,7 @@ function syntheticRecall(card, cue, now) {
     cue,
     status: 'matched',
     tokens: cost,
-    degraded: 'lexical_fallback',
+    degraded: null,
     items: [{ source: 'card', record: card, line, strong: true, cost, id: card.id }],
   }
 }
@@ -172,24 +172,34 @@ async function main() {
     addRound('T3 无召回（now+180s）', NOW + 3 * MINUTE, null)
     addRound('T4 召回「书架」', NOW + 4 * MINUTE, syntheticRecall(store.get('syn-hot-2'), '书架', NOW + 4 * MINUTE))
 
-    // 模拟一次连续性更新（state_version 递增、当前相处状态改写），再看后续轮次。
+    // 仅版本号变化、内容不变：新格式下内容区稳定前缀不应被截断。
     store.state.entity = {
       ...store.state.entity,
-      current_state: '合成当前状态：用户已经整理完书架，开始准备给蓝莓换盆。',
       state_version: 2,
       updated_at: new Date(NOW + 5 * MINUTE).toISOString(),
     }
     await store.saveState()
-    addRound('T5 无召回（连续性更新后）', NOW + 5 * MINUTE, null)
+    addRound('T4v 仅版本号变化（内容不变）', NOW + 5 * MINUTE, null)
+
+    // 模拟一次连续性更新（state_version 递增、当前相处状态改写），再看后续轮次。
+    store.state.entity = {
+      ...store.state.entity,
+      current_state: '合成当前状态：用户已经整理完书架，开始准备给蓝莓换盆。',
+      state_version: 3,
+      updated_at: new Date(NOW + 6 * MINUTE).toISOString(),
+    }
+    await store.saveState()
+    addRound('T5 无召回（连续性更新后）', NOW + 6 * MINUTE, null)
     addRound(
       'T6 召回「蓝莓」（连续性更新后）',
-      NOW + 6 * MINUTE,
-      syntheticRecall(store.get('syn-hot-1'), '蓝莓', NOW + 6 * MINUTE),
+      NOW + 7 * MINUTE,
+      syntheticRecall(store.get('syn-hot-1'), '蓝莓', NOW + 7 * MINUTE),
     )
 
     const stableTexts = samples.slice(0, 5).map((sample) => sample.text)
     const allTexts = samples.map((sample) => sample.text)
     const reportStable = auditInjectionCache(samples.slice(0, 5), { estimateTokens })
+    const reportVersionOnly = auditInjectionCache([samples[0], samples[5]], { estimateTokens })
     const reportAll = auditInjectionCache(samples, { estimateTokens })
 
     console.log(
@@ -198,7 +208,8 @@ async function main() {
     )
 
     printAudit('报告 A：同一 store 状态不变（T0–T4：无召回 / 无召回 / 召回「蓝莓」/ 无召回 / 召回「书架」）', reportStable, stableTexts)
-    printAudit('报告 B：连续性更新后，全部 7 个轮次（T0–T6）', reportAll, allTexts)
+    printAudit('报告 B：仅版本号变化、内容不变（T0 与 T4v）', reportVersionOnly, [samples[0].text, samples[5].text])
+    printAudit('报告 C：连续性更新后，全部 8 个轮次（T0–T6）', reportAll, allTexts)
 
     const stableRatios = reportStable.samples.map((sample) => sample.stableRatio)
     const minStableRatio = Math.min(...stableRatios)
@@ -212,19 +223,23 @@ async function main() {
     console.log(
       `1) 状态不变（T0–T4）：稳定前缀 ${stableChars} 字符（约 ${reportStable.samples[0].stableTokens} tokens）跨轮一致；` +
         `字符级公共前缀 ${reportStable.commonPrefixChars} 字符 / 约 ${reportStable.commonPrefixTokens} tokens，占最短样本 ${percent(reportStable.commonPrefixRatio)}。` +
-        `公共前缀比稳定前缀多出 ${sharedHeading.length} 字符（「${sharedHeading}」——不同召回标题共享的开头；标题其余部分随即分叉）。` +
+        `公共前缀比稳定前缀多出 ${sharedHeading.length} 字符（「${sharedHeading}」——「快照统计」段内共享的开头；其后的召回条数 / 用量随即分叉）。` +
         `稳定段占单个样本 ${percent(minStableRatio)}–${percent(maxStableRatio)}；易变段都在末尾=${reportStable.volatileAtEnd}。`,
     )
     console.log(
-      `2) 连续性更新后（T0–T6）：公共前缀缩到 ${reportAll.commonPrefixChars} 字符 / 约 ${reportAll.commonPrefixTokens} tokens` +
-        `（比状态不变时少 ${shrinking} 字符），止于连续性标题的版本号字符之前；稳定前缀一致=${reportAll.stablePrefixIntact}，易变段仍在末尾=${reportAll.volatileAtEnd}。`,
+      `2) 仅版本号变化、内容不变（T0 与 T4v）：内容区稳定前缀一致=${reportVersionOnly.stablePrefixIntact}，` +
+        `公共前缀 ${reportVersionOnly.commonPrefixChars} 字符 / 约 ${reportVersionOnly.commonPrefixTokens} tokens（延伸到「快照统计」段内）；` +
+        `说明版本号不再提前截断内容区前缀。`,
     )
-    console.log(`3) 稳定性漂移定位：${driftFinding ? driftFinding.message : '未定位到具体稳定段'}`)
     console.log(
-      '4) 解读：召回段放在尾部，召回内容变化不会截断已渲染的稳定段；但稳定段内部的版本号 / 条数 / 预算数字' +
-        '（state_version、continuity tokens）一变，字符级公共前缀就会在最早变化的字符处截断。',
+      `3) 连续性正文更新后（T0–T6）：公共前缀缩到 ${reportAll.commonPrefixChars} 字符 / 约 ${reportAll.commonPrefixTokens} tokens` +
+        `（比状态不变时少 ${shrinking} 字符），在连续性内容的变化处开始分叉；稳定前缀一致=${reportAll.stablePrefixIntact}，易变段仍在末尾=${reportAll.volatileAtEnd}。`,
     )
-    console.log('5) 易变内容位置：所有轮次的「本线索召回」段都唯一且位于文本末尾，没有易变段跑到稳定段前面。')
+    console.log(`4) 稳定性漂移定位：${driftFinding ? driftFinding.message : '未定位到具体稳定段'}`)
+    console.log(
+      '5) 解读：版本号 / 条数 / 预算用量已移入尾部「快照统计」段（紧邻召回之前）；数字变化只影响统计段，' +
+        '内容区前缀保持稳定，召回段仍唯一且位于文本末尾。',
+    )
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     console.log(`\n临时目录已清理：${dir}`)

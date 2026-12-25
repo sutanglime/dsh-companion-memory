@@ -67,7 +67,8 @@
   归档原文（BM25 词法，返回命中片段）与会话摘要层（归档词法没放行时的受控补位，要求命中原文与线索
   加权覆盖率 ≥0.75）。注入的永远是带出处的原文条目。候选/条目带 `memoryType`、`typeLabel` 与实体匹配信息；
   显式「方法/经历」类线索会给对应类型的卡片 0.05 的 boost（普通线索不变）。返回 `matched` / `ambiguous` / `not_found`，
-  候选与正文共用 ≤3 条、≤480 tokens。
+  **没有任何条目被接受时返回 `not_found`**（弱候选只留在 `candidates`）；`degraded` 只在归档索引真实降级时出现，
+  正常为 `null`。候选与正文共用 ≤3 条、≤480 tokens。
 - `memory_forget` — `delete`（连归档副本一起清）、`supersede`（更正并保留旧版本）、
   `recall_only`（问到再说）、`unpin`、`allow_normal`。
 - `memory_continuity` — 写入基础人格与当前相处状态；`reset: true` 在用户明确要求时清空两者。
@@ -199,7 +200,7 @@ archive.jsonl  原文归档（追加写）
 - 会话摘要层（按 40 条切窗的窗口摘要路由，作为 `memory_recall` 第三条受控通道）；
 - 灵魂导出 / 导入（`memory_export` / `memory_import`，含 merge / replace 语义与校验）；
 - Dynamics / Generalization 评测（状态更新、经验迁移、自动提炼冲突）与 P1-1：稳定 `fact_key` 自动冲突更新、`valid_from / valid_to` 时间边、当前状态线索的时间重排；
-- 自检 63 项（v0.5.0）；当前 main 在 P1-4、记忆体检、成长回顾与作用域隔离后为 73 项（另含合成模块测试与 CI 步骤）。
+- 自检 63 项（v0.5.0）；当前 main 在 P1-4、记忆体检、成长回顾、作用域隔离与前缀格式优化后为 75 项（另含合成模块测试与 CI 步骤）。
 
 > 想做演示或发布视频？标题、分镜与隐私拍摄清单见 [docs/VIDEO-SCRIPT.md](docs/VIDEO-SCRIPT.md)。
 
@@ -279,7 +280,7 @@ archive.jsonl  原文归档（追加写）
 - 当前状态重排只在明确问「现在 / 目前 / 当前…」的线索上启用（180 天半衰期，floor 0.3，可由 `archiveIndex.currentStateHalfLifeDays` / `currentStateRecencyFloor` 调整）；问旧事时仍不惩罚年代；
 - **`node eval/dynamics-eval.mjs --strict` 已通过**；实现细节、前后对比与剩余边界见 [`eval/DYNAMICS-RESULTS.md`](eval/DYNAMICS-RESULTS.md)。真实快照只做只读统计（仅聚合数字，未输出原文）。
 
-## 记忆体检、成长回顾与注入缓存审计（2026-12-25）
+## 记忆体检、成长回顾、注入缓存审计与前缀优化（2026-12-25）
 
 - **记忆体检 `memory_checkup`**（`lib/checkup.js`）：只读检查重复 `fact_key`、近重复摘要、悬空 `links`、缺出处、`superseded`/`valid_to` 时间线不一致、类型与分值覆盖、快照预算/固定事实超限；返回问题、健康结论与最该做的建议。不会调用生命周期写回，不会修改记忆。
 - **成长回顾 `memory_recap`**（`lib/growth-recap.js`）：回顾一段时间内新增、更新、更正的记忆卡与连续性变化，输出中文摘要，不读取原文归档正文；手动工具不受开关限制，`mark_seen: false` 时不更新 `last_recap_at`。
@@ -295,4 +296,10 @@ growthRecap:
   maxTextChars: 800     # 手动工具默认；自动注入最多 400
 ```
 
-- **注入缓存审计**：`node scripts/cache-audit.mjs`（`lib/injection-cache.js`，全合成数据）。当前格式下，状态不变时稳定前缀 571 字符（约 330 tokens，约占 369-token 快照的 89%），「本线索召回」段始终在尾部，召回变化不会截断稳定前缀；但连续性版本号或标题里的条数/预算数字变化时，公共前缀会缩到 90 字符左右（约 50 tokens）。这是后续可做的纯格式优化（把易变数字移入尾部/独立块），当前没有改默认渲染格式。
+- **注入缓存审计**：`node scripts/cache-audit.mjs`（`lib/injection-cache.js`，全合成数据）。审计区分「内容区稳定前缀」与「易变尾部」：尾部从 `■ 快照统计` 或 `■ 本线索召回` 标题行开始，召回段保持最后；`stablePrefixIntact` 只比较内容区（连续性 / 固定事实 / 活跃记忆的正文）。
+- **前缀格式优化（已落地）**：`lib/render.js` 不再在连续性 / 固定事实 / 活跃记忆标题里放版本号、条数、token 用量，这些逐轮会变的数字统一收进紧邻召回段之前的 `■ 快照统计（v11｜连续性 …｜固定 …｜活跃 …｜召回 …｜合计 …｜estimated）`；`⚠ 固定事实超限` 警告也随统计段放到尾部。正文区标题跨轮稳定，召回段仍居末尾。
+  - 合成基准（`scripts/cache-audit.mjs`，含 2 固定 + 3 活跃卡）：单样本约 392–418 tokens；内容区稳定前缀 **514 字符（约 314 tokens）**，占单样本 69.4%–74.7%；状态不变时跨轮公共前缀 **588 字符（约 344 tokens，占最短样本 85.5%）**。
+  - **仅版本号变化、内容不变**：内容区稳定前缀保持一致，公共前缀 **522 字符（约 319 tokens）**，只止于统计段内的 `v1 / v2`（旧格式在约 90 字符 / 约 50 tokens 处就被连续性标题里的版本号截断）。
+  - **连续性正文更新**：公共前缀在连续性内容的实际变化处开始分叉（合成样本 135 字符 / 约 89 tokens），不再被标题里的元数据提前截断。
+  - 召回内容变化不影响内容区：`本线索召回` 始终最后一段；降级标记 `degraded` 仅在归档索引真实降级时输出，不再把正常的卡片词法检索写成 `lexical_fallback`。
+  - 标签语义修正：`memory_recall` 只有弱候选、未接受任何条目时返回 `not_found`（候选仍在 `candidates`）；有接受条目且卡片候选并列时才返回 `ambiguous`。

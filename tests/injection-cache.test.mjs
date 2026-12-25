@@ -10,6 +10,7 @@ import { estimateTokens as engineEstimateTokens } from '../lib/engine.js'
 import { renderSnapshotText } from '../lib/render.js'
 import {
   RECALL_SECTION_NAME,
+  STATS_SECTION_NAME,
   auditInjectionCache,
   commonPrefixStats,
   estimateInjectionTokens,
@@ -54,7 +55,7 @@ function makeRecall(at, overrides = {}) {
     cue: '蓝莓',
     status: 'matched',
     tokens: 20,
-    degraded: 'lexical_fallback',
+    degraded: null,
     items: [{ line: '- [h1] 合成活跃记忆：蓝莓盆栽（主题 生活｜热度 0.50｜匹配 0.90）' }],
     ...overrides,
   }
@@ -93,28 +94,33 @@ const FULL_CODES = (result) => result.findings.map((finding) => finding.code)
 
 console.log('splitStableVolatile')
 
-test('有召回：易变尾部从「■ 本线索召回…」标题行开始并包含召回条目', () => {
+test('有召回：易变尾部从「■ 快照统计…」标题行开始，包含统计与召回条目', () => {
   const text = renderSnapshotText(makeSnapshot(), makeRecall(NOW), NOW)
   const split = splitStableVolatile(text)
-  assert.equal(split.splitAt, text.indexOf('■ 本线索召回（状态 matched'))
+  assert.equal(split.splitAt, text.indexOf('■ 快照统计'))
   assert.equal(split.stable + split.volatile, text)
   assert.equal(split.splitAt, split.stable.length)
   assert.ok(split.stable.includes('■ 连续性状态'))
   assert.ok(split.stable.includes('■ 活跃记忆'))
+  assert.ok(!split.stable.includes(STATS_SECTION_NAME))
   assert.ok(!split.stable.includes(RECALL_SECTION_NAME))
-  assert.ok(split.volatile.startsWith('■ 本线索召回（状态 matched，线索「蓝莓」）'))
+  assert.ok(split.volatile.startsWith('■ 快照统计（v1｜'), '易变尾部应从快照统计开始')
+  assert.ok(split.volatile.includes('■ 本线索召回（状态 matched，线索「蓝莓」）'))
   assert.ok(split.volatile.includes('- [h1] 合成活跃记忆'))
-  assert.equal(split.volatile.split('\n')[0].endsWith('lexical_fallback）'), true)
   assert.equal(split.volatile.endsWith('- [h1] 合成活跃记忆：蓝莓盆栽（主题 生活｜热度 0.50｜匹配 0.90）'), true)
+  assert.equal(text.includes('lexical_fallback'), false, '正常卡片召回不应被标成降级')
 })
 
-test('无召回：标题行与其后的「本轮无召回」提示仍属于易变尾部，stable 不含该标题', () => {
+test('无召回：统计段与「本轮无召回」提示仍属于易变尾部，stable 不含统计标题', () => {
   const text = renderSnapshotText(makeSnapshot(), null, NOW)
   const split = splitStableVolatile(text)
-  assert.equal(split.splitAt, text.indexOf('■ 本线索召回（480 tokens 上限）'))
+  assert.equal(split.splitAt, text.indexOf('■ 快照统计'))
   assert.equal(split.stable + split.volatile, text)
-  // 无召回段由 sectionBlock('本线索召回', [], ...) 渲染：标题行 →「（空）」→ 无召回提示。
-  assert.ok(split.volatile.startsWith('■ 本线索召回（480 tokens 上限）\n（空）\n（本轮无召回'))
+  assert.ok(split.stable.includes('■ 活跃记忆'))
+  assert.ok(!split.stable.includes(STATS_SECTION_NAME))
+  // 尾部统计之后是 sectionBlock('本线索召回', [])：标题行 →「（空）」→ 无召回提示。
+  assert.ok(split.volatile.startsWith('■ 快照统计（v1｜'))
+  assert.ok(split.volatile.includes('■ 本线索召回\n（空）\n（本轮无召回'))
   assert.equal(split.stable, text.slice(0, split.splitAt))
 })
 
@@ -162,36 +168,60 @@ test('解析真实 renderSnapshotText 输出（有召回）：段名、label、�
   const sections = splitSnapshotSections(text)
   assert.deepEqual(
     sections.map((section) => section.name),
-    ['陪伴记忆快照', '连续性状态', '固定事实', '活跃记忆', '本线索召回'],
+    ['陪伴记忆快照', '连续性状态', '固定事实', '活跃记忆', '快照统计', '本线索召回'],
   )
   assert.equal(sections[0].start, 0)
   assert.equal(sections[0].label, '陪伴记忆快照')
   assert.ok(sections[0].text.startsWith('【陪伴记忆快照】估算预算 1600 tokens（estimated）'))
-  assert.ok(sections[1].label.startsWith('连续性状态（不参加事件排序）（v1，16/960 tokens）'))
   assert.equal(sections[1].name, '连续性状态')
-  assert.equal(sections[2].label, '固定事实（1 条，20/160 tokens）')
-  assert.equal(sections[3].label, '活跃记忆（1 条，40/960 tokens）')
-  assert.ok(sections[4].label.startsWith('本线索召回（状态 matched，线索「蓝莓」）'))
-  assert.equal(sections[4].start, text.indexOf('■ 本线索召回'))
-  assert.equal(sections[4].end, text.length)
+  assert.equal(sections[1].label, '连续性状态（不参加事件排序）')
+  assert.equal(sections[2].label, '固定事实')
+  assert.equal(sections[3].label, '活跃记忆')
+  assert.equal(
+    sections[4].label,
+    '快照统计（v1｜连续性 16/960 tokens｜固定 1 条、20/160 tokens｜活跃 1 条、40/960 tokens｜召回 1 条、20/480 tokens｜合计 80/1600 tokens｜estimated）',
+  )
+  assert.equal(sections[4].start, text.indexOf('■ 快照统计'))
+  assert.equal(sections[5].name, '本线索召回')
+  assert.equal(sections[5].label, '本线索召回（状态 matched，线索「蓝莓」）')
+  assert.equal(sections[5].start, text.indexOf('■ 本线索召回'))
+  assert.equal(sections[5].end, text.length)
   assert.equal(sections.map((section) => section.text).join(''), text)
   for (let index = 0; index < sections.length; index += 1) {
     assert.equal(sections[index].text, text.slice(sections[index].start, sections[index].end))
     if (index + 1 < sections.length) assert.equal(sections[index].end, sections[index + 1].start)
   }
-  assert.equal(sections[4].text, splitStableVolatile(text).volatile)
+  assert.equal(sections.slice(4).map((section) => section.text).join(''), splitStableVolatile(text).volatile)
 })
 
-test('解析无召回输出：末尾「本线索召回（480 tokens 上限）」段含空状态与提示行', () => {
+test('解析无召回输出：「本线索召回」段含空状态与提示行，统计段紧随其前', () => {
   const text = renderSnapshotText(makeSnapshot(), null, NOW)
   const sections = splitSnapshotSections(text)
   assert.deepEqual(
     sections.map((section) => section.name),
-    ['陪伴记忆快照', '连续性状态', '固定事实', '活跃记忆', '本线索召回'],
+    ['陪伴记忆快照', '连续性状态', '固定事实', '活跃记忆', '快照统计', '本线索召回'],
   )
-  assert.equal(sections[4].label, '本线索召回（480 tokens 上限）')
-  assert.ok(sections[4].text.endsWith('（本轮无召回。冷库未打开：只有用户给出线索时才调用 memory_recall。）'))
-  assert.equal(sections[4].text, splitStableVolatile(text).volatile)
+  assert.ok(sections[4].label.startsWith('快照统计（v1｜'))
+  assert.ok(sections[4].label.includes('召回 0 条、0/480 tokens'))
+  assert.equal(sections[5].label, '本线索召回')
+  assert.ok(sections[5].text.endsWith('（本轮无召回。冷库未打开：只有用户给出线索时才调用 memory_recall。）'))
+  assert.equal(sections.slice(4).map((section) => section.text).join(''), splitStableVolatile(text).volatile)
+})
+
+test('降级标签仅在真实降级时出现；缺失 degraded 字段也安全', () => {
+  const clean = renderSnapshotText(makeSnapshot(), makeRecall(NOW), NOW)
+  assert.equal(clean.includes('lexical_fallback'), false)
+  assert.equal(clean.includes('降级'), false)
+
+  const degraded = renderSnapshotText(makeSnapshot(), makeRecall(NOW, { degraded: 'archive_index_max_entries' }), NOW)
+  assert.ok(degraded.includes('｜降级 archive_index_max_entries）'))
+
+  const legacy = makeRecall(NOW)
+  delete legacy.degraded
+  const legacyText = renderSnapshotText(makeSnapshot(), legacy, NOW)
+  assert.ok(legacyText.includes('■ 本线索召回（状态 matched，线索「蓝莓」）'))
+  assert.equal(legacyText.includes('undefined'), false)
+  assert.equal(legacyText.includes('降级'), false)
 })
 
 test('支持「【...】」标题风格、括号内标题与省略号归一化', () => {
@@ -406,7 +436,7 @@ test('两个完全相同的无召回样本：全文即公共前缀，稳定前�
 
 console.log('auditInjectionCache 稳定段漂移')
 
-test('连续性状态变化：稳定前缀不一致、公共前缀止于连续性标题之前、定位到漂移段', () => {
+test('连续性正文变化：稳定前缀在连续性正文处漂移，不再被版本号提前截断', () => {
   const before = renderSnapshotText(makeSnapshot(), null, NOW)
   const changed = makeSnapshot({
     continuity: {
@@ -424,14 +454,16 @@ test('连续性状态变化：稳定前缀不一致、公共前缀止于连续�
   assert.equal(result.stablePrefixIntact, false)
   assert.equal(result.volatileAtEnd, true)
   assert.equal(result.stableFingerprint, null)
-  // 字符级公共前缀：标题行相同，连续性标题的版本号 v1 / v2 处首次分歧，前缀止于「（v」之后。
-  const titleLine = before.split('\n')[0]
-  assert.equal(result.commonPrefix, `${titleLine}\n■ 连续性状态（不参加事件排序）（v`)
   assert.equal(result.commonPrefix, longestCommonPrefix(before, after))
   assert.equal(result.commonPrefixChars, result.commonPrefix.length)
   assert.equal(result.commonPrefixTokens, estimateInjectionTokens(result.commonPrefix))
+  // 版本号已移出内容区，公共前缀穿过连续性标题与基础人格，直到当前相处状态正文的变化处。
+  assert.ok(result.commonPrefix.includes('■ 连续性状态（不参加事件排序）\n基础人格：合成基础人格：简短温和\n当前相处状态：合成当前状态：用户'))
+  assert.ok(!result.commonPrefix.includes('■ 固定事实'))
+  assert.ok(!result.commonPrefix.includes('■ 快照统计'))
   assert.ok(result.commonPrefixChars > before.indexOf('■ 连续性状态'))
-  assert.equal(result.commonPrefixChars, before.indexOf('（v1，16/960 tokens）') + 2)
+  assert.ok(result.commonPrefixChars > before.indexOf('当前相处状态：'))
+  assert.ok(result.commonPrefixChars < before.indexOf('■ 快照统计'))
   assert.ok(result.commonPrefixChars < result.samples[0].stableChars)
   assert.ok(result.samples[0].stableFingerprint !== result.samples[1].stableFingerprint)
 
@@ -446,6 +478,36 @@ test('连续性状态变化：稳定前缀不一致、公共前缀止于连续�
   assert.ok(result.suggestions.some((suggestion) => suggestion.includes('state_version')))
 })
 
+test('仅版本号 / 统计数字变化：内容区稳定前缀保持一致，公共前缀只止于统计段', () => {
+  const base = makeSnapshot()
+  const changed = makeSnapshot({
+    continuity: { ...base.continuity, state_version: 2 },
+    tokens: { ...base.tokens, hot: 44, pinned: 22 },
+  })
+  const before = renderSnapshotText(base, null, NOW)
+  const after = renderSnapshotText(changed, null, NOW)
+  const result = auditInjectionCache([
+    { label: 'before', text: before },
+    { label: 'after', text: after },
+  ])
+  assert.equal(result.ok, true)
+  assert.equal(result.stablePrefixIntact, true)
+  assert.equal(result.volatileAtEnd, true)
+  const split = splitStableVolatile(before)
+  assert.equal(splitStableVolatile(after).stable, split.stable)
+  assert.equal(result.stableFingerprint, fingerprint(split.stable))
+  // 公共前缀在内容区之后继续进入「快照统计」，在第一个变化字符（v1 / v2）处停止。
+  assert.equal(result.commonPrefix, `${split.stable}■ 快照统计（v`)
+  assert.equal(result.commonPrefixChars, split.stable.length + '■ 快照统计（v'.length)
+  assert.ok(!result.commonPrefix.includes('■ 本线索召回'))
+  assert.notEqual(result.samples[0].fingerprint, result.samples[1].fingerprint)
+  assert.notEqual(result.samples[0].volatileFingerprint, result.samples[1].volatileFingerprint)
+  const codes = FULL_CODES(result)
+  assert.ok(codes.includes('stable-prefix-intact'))
+  assert.ok(codes.includes('volatile-at-end'))
+  assert.ok(!codes.includes('stable-prefix-drift'))
+})
+
 test('召回内容变化不影响稳定前缀：带召回与不带召回样本的稳定段一致', () => {
   const withoutRecall = renderSnapshotText(makeSnapshot(), null, NOW)
   const withRecall = renderSnapshotText(makeSnapshot(), makeRecall(NOW), NOW)
@@ -458,13 +520,15 @@ test('召回内容变化不影响稳定前缀：带召回与不带召回样本�
   assert.equal(result.volatileAtEnd, true)
   const split = splitStableVolatile(withoutRecall)
   assert.equal(split.stable, splitStableVolatile(withRecall).stable)
-  // 字符级公共前缀 = 稳定前缀 + 两条召回标题共享的开头「■ 本线索召回（」，之后（无召回上限 vs 状态 matched）分叉。
-  assert.equal(result.commonPrefix, `${split.stable}■ 本线索召回（`)
+  // 字符级公共前缀 = 稳定前缀 + 统计段中两条样本共享的前缀，到召回条数（0 / 1）处首次分叉。
+  assert.equal(
+    result.commonPrefix,
+    `${split.stable}■ 快照统计（v1｜连续性 16/960 tokens｜固定 1 条、20/160 tokens｜活跃 1 条、40/960 tokens｜召回 `,
+  )
   assert.ok(result.commonPrefix.startsWith(split.stable))
-  assert.equal(result.commonPrefixChars, split.stable.length + '■ 本线索召回（'.length)
-  assert.ok(result.commonPrefix.endsWith('- [h1] 合成活跃记忆：蓝莓盆栽（主题 生活｜热度 0.50）\n■ 本线索召回（'))
-  assert.ok(withRecall.slice(result.commonPrefixChars).startsWith('状态 matched，线索「蓝莓」）'))
-  assert.ok(withoutRecall.slice(result.commonPrefixChars).startsWith('480 tokens 上限）'))
+  assert.ok(result.commonPrefix.endsWith('■ 快照统计（v1｜连续性 16/960 tokens｜固定 1 条、20/160 tokens｜活跃 1 条、40/960 tokens｜召回 '))
+  assert.ok(withoutRecall.slice(result.commonPrefixChars).startsWith('0 条、0/480 tokens'))
+  assert.ok(withRecall.slice(result.commonPrefixChars).startsWith('1 条、20/480 tokens'))
   assert.equal(result.samples[0].stableFingerprint, result.samples[1].stableFingerprint)
   assert.notEqual(result.samples[0].volatileFingerprint, result.samples[1].volatileFingerprint)
   assert.notEqual(result.samples[0].fingerprint, result.samples[1].fingerprint)

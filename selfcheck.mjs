@@ -31,6 +31,7 @@ import { addLink, suggestLinks } from './lib/engine.js'
 import { buildSessionSummaries, loadSessionSummaries, recallViaSessions, routeSessions, saveSessionSummaries } from './lib/session-summaries.js'
 import { exportSoul, importSoul, parseSoul, serializeSoul, SoulError } from './lib/transfer.js'
 import { registerMemoryTools } from './lib/tools.js'
+import { renderSnapshotText } from './lib/render.js'
 import { MemoryCenter } from './lib/memory-center.js'
 import { DEFAULT_SCOPE, ScopeError, parseScope } from './lib/scopes.js'
 import { MEMORY_SCHEMA_VERSION, migrateRecordsDocument, normalizeRecord } from './lib/model.js'
@@ -916,7 +917,7 @@ await check('memory_recall：归档词法未放行时，会话摘要通道补位
       store,
       config: resolved,
       runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
-      recallState: { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] },
+      recallState: { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] },
       archive: null,
       archiveIndex,
       vectorIndex: null,
@@ -1070,7 +1071,7 @@ await check('memory_remember：同稳定 fact_key 新建自动 supersede 旧卡�
     const store = new MemoryStore(dir)
     await store.load()
     const { ctx, tools } = fakeToolCtx()
-    const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] }
+    const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
     registerMemoryTools(ctx, {
       store,
       config: resolveConfig({}),
@@ -1286,7 +1287,7 @@ await check('P1-4 工具：memory_remember 接受 memory_type / confidence / imp
     const store = new MemoryStore(dir)
     await store.load()
     const { ctx, tools } = fakeToolCtx()
-    const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] }
+    const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
     registerMemoryTools(ctx, {
       store,
       config: resolveConfig({}),
@@ -1428,6 +1429,74 @@ await check('memory_recap 工具：生成回顾并维护 last_recap_at；mark_se
     assert.equal(second.ok, true)
     assert.equal(second.marked, false)
     assert.equal(store.state.last_recap_at, afterFirst)
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})
+
+await check('快照渲染：易变数字移入尾部统计，召回保持最后，降级标签仅真实降级时出现', () => {
+  const snapshot = {
+    continuity: { base_persona: '测试人格', current_state: '最近在调整作息', state_version: 3, updated_at: null },
+    pinned: [],
+    hot: [],
+    tokens: {
+      mode: 'estimated',
+      pinned: 0,
+      hot: 10,
+      continuity: 10,
+      budgets: { pinned: 160, hot: 960, recalled: 480, snapshot: 1600 },
+    },
+    overflow: { pinned: [], pinnedTotal: 0 },
+  }
+  const plain = renderSnapshotText(snapshot, null, NOW)
+  assert.ok(plain.includes('■ 连续性状态（不参加事件排序）\n基础人格：测试人格\n当前相处状态：最近在调整作息\n'))
+  assert.ok(plain.includes('■ 固定事实\n（空）\n■ 活跃记忆\n（空）\n■ 快照统计（v3｜'))
+  assert.ok(plain.indexOf('■ 快照统计') < plain.indexOf('■ 本线索召回'))
+  assert.ok(plain.trimEnd().endsWith('只有用户给出线索时才调用 memory_recall。）'))
+  assert.equal(plain.includes('lexical_fallback'), false)
+  assert.equal(plain.includes('（v3，'), false, '版本号不应再出现在连续性标题里')
+
+  const recall = { at: NOW, cue: '测试线索', status: 'matched', tokens: 20, degraded: null, items: [{ line: '- [h1] 合成召回行' }] }
+  const recalled = renderSnapshotText(snapshot, recall, NOW)
+  assert.ok(recalled.endsWith('- [h1] 合成召回行'))
+  assert.ok(recalled.includes('■ 本线索召回（状态 matched，线索「测试线索」）\n- [h1] 合成召回行'))
+  assert.equal(recalled.includes('｜降级'), false)
+  const degraded = renderSnapshotText(snapshot, { ...recall, degraded: 'archive_index_disabled' }, NOW)
+  assert.ok(degraded.includes('｜降级 archive_index_disabled）'))
+})
+
+await check('memory_recall：只有弱候选、没有接受条目时返回 not_found；degraded 为 null', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cm-recall-weak-'))
+  try {
+    const store = new MemoryStore(dir)
+    await store.load()
+    const turns = [{ id: 's1#1', kind: 'turn', session_id: 's1', seq: 1, at: '2026-12-20T10:00:00.000Z', speaker: 'user', text: '用户说胶片有点贵，暂时不买。', system_context: false }]
+    for (let i = 1; i <= 30; i += 1) {
+      turns.push({ id: `f${i}#1`, kind: 'turn', session_id: `f${i}`, seq: 1, at: '2026-12-01T00:00:00.000Z', speaker: 'user', text: `无关记录第${i}条，只谈天气与工程。`, system_context: false })
+    }
+    for (const turn of turns) await store.archiveTurn(turn)
+    const resolved = resolveConfig({})
+    const archiveIndex = new ArchiveIndex(resolved.archiveIndex)
+    const { ctx, tools } = fakeToolCtx()
+    const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
+    registerMemoryTools(ctx, {
+      store,
+      config: resolved,
+      runLifecycle: () => ({ changes: [], pinOverflow: [], hotPoolSize: 0 }),
+      recallState,
+      archive: null,
+      archiveIndex,
+      vectorIndex: null,
+      extract: null,
+    })
+    const result = await tools.get('memory_recall').execute({ cue: '南京胶片相机' })
+    assert.equal(result.ok, true)
+    assert.equal(result.items.length, 0)
+    assert.equal(result.status, 'not_found')
+    assert.ok(result.candidates.length > 0, '弱候选仍应保留在 candidates 中')
+    assert.equal(result.channels.archive.accepted, false)
+    assert.equal(result.degraded, null)
+    assert.equal(recallState.degraded, null)
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }

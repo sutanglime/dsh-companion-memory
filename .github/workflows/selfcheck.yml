@@ -45,7 +45,7 @@ jobs:
           }).catch((error) => { console.error(error); process.exit(1) });
           "
 
-      - name: 自检（73 项固定用例）
+      - name: 自检（75 项固定用例）
         run: node selfcheck.mjs
 
       - name: 模块测试（合成数据，无隐私）

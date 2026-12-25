@@ -43,7 +43,7 @@ export async function apply(ctx, config) {
   const vectorConfig = resolved.archiveIndex.vector
   const vectorIndex =
     resolved.archiveIndex.enabled && vectorConfig && vectorConfig.enabled ? new VectorIndex(vectorConfig, { dataDir }) : null
-  const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: 'lexical_fallback', items: [] }
+  const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
   let lastLifecycleAt = 0
   let persistQueue = Promise.resolve()
 
