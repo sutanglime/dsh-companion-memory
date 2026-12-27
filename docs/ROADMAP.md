@@ -76,6 +76,7 @@
 - ✅ 卡片召回分层门控（2026-12-27，先行）：`lib/card-gating.js` 接入 `recallByCue`；普通卡片必须有实词重合，再按 quote / 多实体 / strong / 维度命中 / 纯词面（`selection.minCardMatchScore` 默认 0.065）分层接受；只共享泛词的弱卡只进 `candidates`。附 38 项回归；`dynamics-eval --strict` 与 `selfcheck` 不回归。
 - [ ] 用户对回忆的反馈（对 / 不对 / 不记得）→ 门控阈值自校准（`confidence` / `importance` 字段已预留）
 - [ ] 记忆管理：可视化管理界面/图谱/看板（工具层已有 remember/recall/forget/checkup/recap）
+- 🧪 表达风格适配（语感记忆）设计草案 + 只读原型（2026-12-27，尚未接入注入/工具）：见 [STYLE-PROFILE.md](STYLE-PROFILE.md)。`scripts/style-profile-proto.mjs` 只读对比用户与助手表达特征；真实库首轮：套话密度双方均为 0.2/千字，差距集中在格式层（含加粗 40.3% vs 1.5%、含标题 13.7% vs 0%、列表行 19.6% vs 4.7%）与 P90 长度（1324 vs 376 字）；拟注入风格段 85 tokens、独立 240 预算。阶段一（opt-in 配置 + 独立注入段 + `memory_style` 工具）待评审后实施。
 
 ### P2-3 与 dsh-world 的边界与协同
 - dsh-world 有自己的一套记忆（archive.sqlite / memory_find / 跨会话记忆）
@@ -213,3 +214,4 @@
 - ✅ **DSH 0.4.0-rc.1 兼容检查（2026-12-27）**：按安装包 `docs/upgrade-guide` 核对 0.4.0 相关条目（Cordis 事件选项、`std:timer`、LLM 类型映射声明）及插件使用面；`systemPrompt` 注入、工具注册、`session/event`、`sessionQuery.listSessions/readSession`、`agentDefaultModel.currentSelection()`、`llm.stream` 均正常。顺带修复归档 `system_context` 启发式：新增消息开头 `<system-reminder>` / `<goal_round>` 包装识别，避免新版运行时上下文（含记忆快照本身）被误标为真实用户发言；旧文案匹配保留。
 - ✅ **Token 开销基准与 README 实测（2026-12-27）**：`scripts/token-benchmark.mjs`（全合成、CI 运行）量化每轮常驻注入：策略段 544 tokens；0/4/20/100 张卡场景每轮常驻 765 / 983 / 1320 / 1320 tokens（固定/活跃封顶后不再线性增长）；20 张卡召回 3 条时快照全文 +166 tokens（召回内容 201/480）；合成 1000 轮原文 61,802 tokens 不常驻。本机真实库只读聚合：4 卡（1+3）、归档 5,295 条约 559,718 tokens 原文估算，每轮常驻 1,202 tokens（策略 544 + 快照全文 658，预算口径 444/1600），约全量归档 0.2%。README 新增「Token 开销实测」与口径说明。
 - ✅ **归档召回与清理修复（2026-12-27）**：归档向量门控改为逐条 `cosine ≥ minCosine` 才进 `items`，避免全库最高分过线时带出多条低分 RRF 噪声；`VectorIndex.sync` 在只删除/全删为空时也写回缓存（此前会残留孤儿向量）；`purge` 与 `reclassify_system_context` 后通过 `refreshArchiveCaches` 立即重建索引并同步向量缓存；`memory_archive` 新增 `reclassify_system_context`（默认 dry-run，`apply:true` 才备份并重标旧 `<system-reminder>`/`<goal_round>` 误标轮次）。`tests/archive-fixes.test.mjs` 7 项。
+- 🧪 **表达风格适配设计草案 + 只读原型（2026-12-27）**：新增 [STYLE-PROFILE.md](STYLE-PROFILE.md) 与 `scripts/style-profile-proto.mjs`（默认合成样例、`--data-dir` 只读真实归档、`--self-test` 合成断言并接入 `npm test` / CI）。真实库只读对比（用户 464 条 / 助手 1844 条）：套话密度均为 0.2/千字，差距集中在格式层（含加粗 40.3% vs 1.5%、含标题 13.7% vs 0%、列表行 19.6% vs 4.7%、P90 长度 1324 vs 376 字）；八股指数（启发式）9.1 vs 35.7。提案独立 240-token 预算、opt-in、独立 `style-profile.json`；尚未接入注入与工具。

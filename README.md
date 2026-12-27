@@ -292,7 +292,7 @@ archive.jsonl  原文归档（追加写）
 
 ---
 
-开发路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)（P0 → P3）。
+开发路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)（P0 → P3）；表达风格适配（语感记忆）设计草案与只读原型见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)。
 ## A-MEM 式关联与灵魂可移植性（2026-12-24）
 
 - **keywords + links**：`memory_remember` 与自动提炼都接受 `keywords`（3-6 个）；写入时按共享的 keywords / topics / 实体名自动建议并建立**双向 links**（`types` 与时间不参与，避免人人相连）。旧卡只补 `links` 字段，不改正文；`keywords` 也参与线索匹配与 `recordText`。
