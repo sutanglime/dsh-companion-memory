@@ -38,7 +38,7 @@
 
 ## 快速开始
 
-1. 在 DSH 的插件管理里安装 `dsh-companion-memory`（`plugin_manager` 的 `install_bundle`，target 填 `dsh-companion-memory`，或在插件市场搜索启用）。需要 DSH ≥ 0.2.0、Node ≥ 22。
+1. 在 DSH 的插件管理里安装 `dsh-companion-memory`（`plugin_manager` 的 `install_bundle`，target 填 `dsh-companion-memory`，或在插件市场搜索启用）。需要 DSH ≥ 0.2.0（已在 0.4.0-rc.1 实测）、Node ≥ 22。
 2. 装好后正常聊天即可：对话自动归档；首次可让助手调用 `memory_archive` 的 `backfill` 回填历史轮次（默认关闭，按需执行）。
 3. 需要人格与相处状态时，用 `memory_continuity` 写入基础人格与当前状态；需要自动提炼记忆卡时，再开启 `extract`（默认关闭）。
 
@@ -228,7 +228,9 @@ archive.jsonl  原文归档（追加写）
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
 
-## 开发中（未发布）
+## 版本更新（v0.7.0，2026-12-27）
+
+这一版集中处理**召回精度、输出契约、迁移/归档安全与 DSH 0.4 兼容**，并补上可复现的 Token 开销实测。
 
 - **卡片召回分层门控（`lib/card-gating.js`，2026-12-27）**：普通（非 strong）卡片必须有实词重合，再按 quote / 多实体 / strong / 维度命中 / 纯词面上 `selection.minCardMatchScore`（默认 `0.065`）分层接受；只共享「用户」等泛词的弱卡只留在 `candidates`（带 `accepted:false`、`gateTier`、`gateReason`、`contentOverlap`），不进入 `items` 与召回预算。`ambiguous` 只按被接受候选计算。合成校准与 38 项回归见 `tests/card-gating.test.mjs`，`dynamics-eval --strict` 不回归。
 - **工具输出 Schema 契约（`tests/output-schema.test.mjs`，2026-12-27）**：对真实注册的 11 个 `memory_*` 工具逐项校验 `output.schema`（原始值、JSON 往返、`output.render` 文本）与**无损 JSON**（原始对象里不能藏 `undefined` / `NaN` 等会被 `JSON.stringify` 静默丢弃的值）；把 extract / archive / checkup 的字符串错误统一包成 `{code,message}`，让缺失的 `memoryType`、`confidence`、`importance` 省略而不是输出 `null` 或 `undefined`；`reclassify_system_context` 的候选数用 `candidateCount`，不占用共享 schema 的 `candidates` 数组字段。27 项。
