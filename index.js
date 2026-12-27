@@ -10,8 +10,9 @@ import { reclassifySystemContextInArchive } from './lib/archive-maintenance.js'
 import { VectorIndex } from './lib/vector-index.js'
 import { buildSnapshot, estimateTokens, lifecyclePass, resolveConfig } from './lib/engine.js'
 import { buildRecap, isQuietTime, isRecapDue, resolveRecapOptions } from './lib/growth-recap.js'
-import { CONTEXT_ORDER, POLICY_SECTION_NAME, SNAPSHOT_CONTEXT_NAME, SECTION_ORDER, policyText, renderSnapshotText } from './lib/render.js'
+import { CONTEXT_ORDER, POLICY_SECTION_NAME, SNAPSHOT_CONTEXT_NAME, STYLE_CONTEXT_NAME, SECTION_ORDER, policyText, renderSnapshotText } from './lib/render.js'
 import { MemoryStore, resolveDataDir } from './lib/store.js'
+import { createStyleProfileService, renderStyleSection } from './lib/style-profile.js'
 import { registerMemoryTools } from './lib/tools.js'
 import { runExtraction } from './lib/extract.js'
 
@@ -38,6 +39,12 @@ export async function apply(ctx, config) {
     await store.load()
   } catch (error) {
     warn(ctx, `dsh-companion-memory: 读取 ${dataDir} 失败，将从空记忆继续：${error && error.message ? error.message : String(error)}`)
+  }
+  const styleService = createStyleProfileService({ dataDir, archivePath: store.archivePath, config: resolved.styleProfile })
+  try {
+    await styleService.load()
+  } catch (error) {
+    warn(ctx, `dsh-companion-memory: 读取表达风格画像失败，将按无画像处理：${error && error.message ? error.message : String(error)}`)
   }
 
   const archiveIndex = new ArchiveIndex(resolved.archiveIndex)
@@ -92,6 +99,14 @@ export async function apply(ctx, config) {
       await refreshArchiveCaches({ store, archiveIndex, vectorIndex })
     } catch (error) {
       warn(ctx, `dsh-companion-memory: 刷新归档索引/向量缓存失败：${error && error.message ? error.message : String(error)}`)
+    }
+    // 归档被清理/重标后，表达风格统计也要跟着对齐（画像只存聚合数字，重算失败不阻断清理）。
+    if (styleService.current() || resolved.styleProfile.enabled === true) {
+      try {
+        await styleService.rebuild()
+      } catch (error) {
+        warn(ctx, `dsh-companion-memory: 重算表达风格画像失败：${error && error.message ? error.message : String(error)}`)
+      }
     }
   }
 
@@ -269,7 +284,15 @@ export async function apply(ctx, config) {
     archiveIndex,
     vectorIndex,
     extract: (options = {}) => runExtraction({ ctx, store, config: resolved, archiveIndex, force: options.force === true }),
+    style: styleService,
   })
+
+  // 启用表达风格适配但还没有画像时，启动后后台统计一次（不阻塞首轮；注入段在画像就绪后自动生效）。
+  if (resolved.styleProfile.enabled === true && !styleService.current()) {
+    void styleService.rebuild().catch((error) => {
+      warn(ctx, `dsh-companion-memory: 表达风格画像首次统计失败：${error && error.message ? error.message : String(error)}`)
+    })
+  }
 
   // 全自动对话归档：订阅提交后的事件流，只取对话轮次。
   const cursors = new Map()
@@ -374,6 +397,19 @@ export async function apply(ctx, config) {
             },
           }),
         'companion-memory: growth recap',
+      )
+    }
+
+    // opt-in 表达风格适配：独立 context 段，位于快照与成长回顾之后；默认关闭时完全不注册。
+    if (resolved.styleProfile.enabled === true) {
+      promptCtx.effect(
+        () =>
+          promptCtx.systemPrompt.context({
+            name: STYLE_CONTEXT_NAME,
+            order: CONTEXT_ORDER + 2,
+            text: () => renderStyleSection(styleService.current(), resolved.styleProfile).text,
+          }),
+        'companion-memory: style profile',
       )
     }
   })

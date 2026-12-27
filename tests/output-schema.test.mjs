@@ -22,6 +22,7 @@ import { ArchiveIndex } from '../lib/archive-index.js'
 import { reclassifySystemContextInArchive } from '../lib/archive-maintenance.js'
 import { resolveConfig } from '../lib/engine.js'
 import { MemoryStore } from '../lib/store.js'
+import { createStyleProfileService } from '../lib/style-profile.js'
 import { registerMemoryTools } from '../lib/tools.js'
 
 const ISO = '2026-12-20T10:00:00.000Z'
@@ -38,6 +39,7 @@ const EXPECTED_TOOLS = [
   'memory_status',
   'memory_checkup',
   'memory_recap',
+  'memory_style',
 ]
 
 let passed = 0
@@ -168,6 +170,15 @@ async function createHarness(root, options = {}) {
   const config = resolveConfig(options.config ?? {})
   const archiveIndex = new ArchiveIndex(config.archiveIndex)
   const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
+  const styleService =
+    options.style === false
+      ? null
+      : createStyleProfileService({
+          dataDir: path.join(root, 'store'),
+          archivePath: store.archivePath,
+          config: options.styleConfig ? { ...config.styleProfile, ...options.styleConfig } : config.styleProfile,
+        })
+  if (styleService) await styleService.load()
   const archiveApi =
     options.archive === false
       ? null
@@ -200,8 +211,9 @@ async function createHarness(root, options = {}) {
     archiveIndex,
     vectorIndex: null,
     extract: typeof options.extract === 'function' ? options.extract : null,
+    style: styleService,
   })
-  return { root, store, config, ctx, tools, recallState, archiveIndex }
+  return { root, store, config, ctx, tools, recallState, archiveIndex, style: styleService }
 }
 
 async function withHarness(options, fn) {
@@ -389,7 +401,7 @@ await test('无损 JSON 校验能识别隐藏的 undefined / NaN', () => {
   assert.deepEqual(cleanErrors, [])
 })
 
-await test('全部 11 个 memory_* 工具注册，output.schema 关键类型声明不被放宽', async () => {
+await test('全部 12 个 memory_* 工具注册，output.schema 关键类型声明不被放宽', async () => {
   await withHarness({}, async (harness) => {
     assert.deepEqual([...harness.tools.keys()].sort(), [...EXPECTED_TOOLS].sort())
     for (const [name, definition] of harness.tools) {
@@ -963,6 +975,80 @@ await test('memory_recap：mark_seen:false / true 输出符合 schema', async ()
     assert.equal(marked.ok, true)
     assert.equal(marked.marked, true)
     assert.equal(typeof harness.store.state.last_recap_at, 'string')
+  })
+})
+
+await test('memory_style：未接入错误、show/rebuild/set/clear 输出均符合 schema', async () => {
+  await withHarness({ style: false }, async (harness) => {
+    const unavailable = await call(harness, 'memory_style', { action: 'show' }, 'memory_style(style_unavailable)')
+    assert.equal(unavailable.ok, false)
+    assert.equal(unavailable.error.code, 'style_unavailable')
+  })
+
+  await withHarness({ config: { styleProfile: { enabled: true, minSamples: 2 } } }, async (harness) => {
+    const entries = [
+      { kind: 'turn', session_id: 's1', seq: 1, at: ISO, speaker: 'user', text: '下雨了，今天不想出门，点个外卖吧', system_context: false },
+      {
+        kind: 'turn',
+        session_id: 's1',
+        seq: 2,
+        at: ISO,
+        speaker: 'assistant',
+        text: '首先，建议检查环境变量。\n\n**总结一下**：\n- 检查日志\n- 确认配置\n\n希望以上内容对你有所帮助！',
+      },
+      { kind: 'turn', session_id: 's1', seq: 3, at: ISO, speaker: 'user', text: '这个报错又是那个路径的问题，你帮我看一眼？', system_context: false },
+      { kind: 'turn', session_id: 's1', seq: 4, at: ISO, speaker: 'assistant', text: '好的，先这样吧' },
+    ]
+    for (const entry of entries) await harness.store.archiveTurn(entry)
+
+    const show = await call(harness, 'memory_style', { action: 'show' }, 'memory_style(show 空画像)')
+    assert.equal(show.ok, true)
+    assert.equal(show.enabled, true)
+    assert.equal(show.section, '')
+    assert.equal(show.sectionTokens, 0)
+    assert.equal(Object.hasOwn(show, 'profile'), false, '无画像时省略 profile 字段而不是 null')
+
+    const rebuilt = await call(harness, 'memory_style', { action: 'rebuild' }, 'memory_style(rebuild)')
+    assert.equal(rebuilt.ok, true)
+    assert.equal(rebuilt.rebuilt, true)
+    assert.equal(rebuilt.profile.samples.userMessages, 2)
+    assert.equal(rebuilt.profile.samples.assistantMessages, 2)
+    assert.equal(rebuilt.profile.preferences.lists, 'avoid')
+    assert.ok(rebuilt.section.includes('少用列表'))
+    assert.ok(rebuilt.sectionTokens > 0 && rebuilt.sectionTokens <= 240)
+
+    const set = await call(
+      harness,
+      'memory_style',
+      { action: 'set', lists: 'allow', emoji: 'off', banned_phrases: ['首先'], notes: '短一点' },
+      'memory_style(set)',
+    )
+    assert.equal(set.ok, true)
+    assert.equal(set.preferencesChanged, true)
+    assert.equal(set.profile.preferences.lists, 'allow')
+    assert.equal(set.profile.preferences.emoji, 'off')
+    assert.deepEqual(set.profile.preferences.bannedPhrases, ['首先'])
+    assert.equal(set.profile.preferences.notes, '短一点')
+    assert.equal(set.section.includes('少用列表'), false)
+
+    const same = await call(harness, 'memory_style', { action: 'set', lists: 'allow' }, 'memory_style(set 相同值)')
+    assert.equal(same.preferencesChanged, false)
+
+    const emptySet = await call(harness, 'memory_style', { action: 'set' }, 'memory_style(set 无字段)')
+    assert.equal(emptySet.ok, false)
+    assert.equal(emptySet.error.code, 'invalid_preferences')
+
+    const badAction = await call(harness, 'memory_style', { action: 'nope' }, 'memory_style(非法 action)')
+    assert.equal(badAction.ok, false)
+    assert.equal(badAction.error.code, 'invalid_action')
+
+    const cleared = await call(harness, 'memory_style', { action: 'clear' }, 'memory_style(clear)')
+    assert.equal(cleared.ok, true)
+    assert.equal(cleared.cleared, true)
+
+    const afterClear = await call(harness, 'memory_style', { action: 'show' }, 'memory_style(clear 后 show)')
+    assert.equal(Object.hasOwn(afterClear, 'profile'), false)
+    assert.equal(afterClear.section, '')
   })
 })
 

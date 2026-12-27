@@ -89,7 +89,7 @@
 - 常驻成本 = 固定的策略段（544 tokens）+ 有上限的快照（默认内容预算 ≤1600；渲染文本会略高于内容预算，因为含标题、统计行）。当前真实库每轮约 1.2k tokens；上下文预算越小，这段固定成本占比越高。
 - 真正省的是「不把全部历史塞进去」：旧事留在本地归档，只有命中线索才取回，单次 ≤3 条 / ≤480 tokens。
 - 若服务端支持提示词前缀缓存，前缀格式优化有额外收益：合成缓存审计里内容区稳定前缀约 **314 tokens**、跨轮公共前缀约 **344 tokens**（仅版本号变化时 522 字符 / 319 tokens），实际折扣由服务商缓存策略决定。
-- 未计入：`extract` 自动提炼（默认关闭，只有开启后才会触发额外模型调用，费用取决于 provider/model）、`growthRecap` 自动回顾（默认关闭，到期才额外注入 ≤400 字），以及 `memory_recall` 的工具调用本身。
+- 未计入：`extract` 自动提炼（默认关闭，只有开启后才会触发额外模型调用，费用取决于 provider/model）、`growthRecap` 自动回顾（默认关闭，到期才额外注入 ≤400 字）、`styleProfile` 表达风格适配（默认关闭，开启后真实库当前画像注入段约 110 tokens/轮，独立 240 预算，另计），以及 `memory_recall` 的工具调用本身。
 
 ## 工具
 
@@ -118,6 +118,10 @@
   快照预算与固定事实超限；返回问题、健康结论与最该做的建议。
 - `memory_recap` — 生成「成长回顾 / 周报」：回顾最近新增、更新、更正的记忆与连续性变化（可选 `days`、
   `mark_seen`）；只读记忆卡摘要，不输出原文归档。
+- `memory_style` — 表达风格适配（语感记忆，**opt-in，默认关闭**）：`show` 查看画像与偏好、`rebuild` 从归档只读重算统计
+  （默认保留手动偏好，`reset_preferences: true` 用统计建议覆盖）、`set` 修改偏好旋钮（回复长度 / 列表 / 标题 / 加粗 /
+  emoji / 口语度 / 禁用说法 / 备注）、`clear` 清空画像。只调表达方式，不改人格与记忆内容；
+  需配置 `styleProfile.enabled: true` 才注入（独立 240-token 预算，见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)）。
 
 删除与更正会**立即**让已授权的召回副本失效，不需要等 30 分钟许可到期。
 
@@ -228,6 +232,10 @@ archive.jsonl  原文归档（追加写）
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
 
+## 开发中（未发布）
+
+- **表达风格适配（语感记忆）阶段一 MVP（2026-12-27）**：新增 `lib/style-profile.js`、`memory_style` 工具与独立注入段（默认关闭，`styleProfile.enabled: true` 开启）；从归档只读统计用户/助手表达特征，生成独立 240-token 预算的风格约束段（真实库当前约 110 tokens/轮），只调表达方式、不改人格与记忆；`tests/style-profile.test.mjs` 16 项、output-schema 28 项（12 个 `memory_*` 工具）。设计、边界与后续阶段见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)。
+
 ## 版本更新（v0.7.0，2026-12-27）
 
 这一版集中处理**召回精度、输出契约、迁移/归档安全与 DSH 0.4 兼容**，并补上可复现的 Token 开销实测。
@@ -289,10 +297,13 @@ archive.jsonl  原文归档（追加写）
   估算并留有余量，不是硬保证。
 - `system_context` 标记是**启发式**（识别消息开头的 `<system-reminder>` / `<goal_round>` 包装与已知的注入标题前缀），已随条目写入归档，
   方便后续核对与改进。
+- **表达风格适配是 opt-in 的启发式适配（v0.8 候选，默认关闭）**：只统计归档并生成 ≤240 tokens 的表达约束；
+  不调用模型、不改人格与记忆内容、不存原文；尚未做按场景分层（聊天 vs 任务）、反馈闭环与 few-shot 示例，
+  「减少八股」的效果仍需人工盲评验证。详见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)。
 
 ---
 
-开发路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)（P0 → P3）；表达风格适配（语感记忆）设计草案与只读原型见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)。
+开发路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)（P0 → P3）；表达风格适配（语感记忆）设计草案与阶段一 MVP 见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)。
 ## A-MEM 式关联与灵魂可移植性（2026-12-24）
 
 - **keywords + links**：`memory_remember` 与自动提炼都接受 `keywords`（3-6 个）；写入时按共享的 keywords / topics / 实体名自动建议并建立**双向 links**（`types` 与时间不参与，避免人人相连）。旧卡只补 `links` 字段，不改正文；`keywords` 也参与线索匹配与 `recordText`。

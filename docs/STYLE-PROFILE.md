@@ -1,6 +1,8 @@
 # 表达风格适配（语感记忆）设计草案
 
-> 状态：**设计草案 + 只读原型（2026-12-27）**。尚未接入注入、配置与工具；下面是可评审的方案，不是已发布功能。
+> 状态：**阶段一 MVP 已实现（2026-12-27，未发布）**：配置 + 独立注入段 + `style-profile.json` + `memory_style` 工具 + 测试均已落地；阶段二/三（反馈闭环、场景分层、few-shot）待做。
+> 配置（`cordis.patch.yml`）：`styleProfile.enabled`（默认 `false`，唯一开关）、`styleProfile.minSamples`（默认 `50`）、`styleProfile.maxTokens`（默认 `240`，独立预算）。
+> 实现：[`lib/style-profile.js`](../lib/style-profile.js)（统计/偏好/渲染/存储/service，原型脚本与工具共用同一份实现）、[`lib/tools.js`](../lib/tools.js)（`memory_style`）、[`index.js`](../index.js)（注入与启停）。
 > 原型脚本：[`scripts/style-profile-proto.mjs`](../scripts/style-profile-proto.mjs)
 > - 合成自检：`node scripts/style-profile-proto.mjs --self-test`
 > - 真实归档只读统计：`node scripts/style-profile-proto.mjs --data-dir <dataDir>`（读 `<dataDir>/archive.jsonl`，不写任何文件）
@@ -30,15 +32,17 @@
 
 | 层级 | 信号 | 阶段 | 说明 |
 |---|---|---|---|
-| A. 语料统计 | 句长、列表/标题/加粗/代码、emoji、语气词、套话词、标点、中英混用、提问率 | 阶段一（原型已实现） | 从归档 `kind=turn` 的 user / assistant 原文统计；只存聚合数字 |
-| B. 手动旋钮 | 回复长度、列表、标题、加粗、emoji、口语程度、禁用套话 | 阶段一 | 用户直接设置，优先级高于统计推断 |
+| A. 语料统计 | 句长、列表/标题/加粗/代码、emoji、语气词、套话词、标点、中英混用、提问率 | 阶段一（已实现） | 从归档 `kind=turn` 的 user / assistant 原文统计；只存聚合数字 |
+| B. 手动旋钮 | 回复长度、列表、标题、加粗、emoji、口语程度、禁用套话 | 阶段一（已实现） | 用户直接设置，优先级高于统计推断 |
 | C. 显式反馈 | 「太官方了」「说人话」「别列点了」/「对，就这样」 | 阶段二 | 复用/扩展 `memory_feedback`（路线图 P2-2）；带时间衰减 |
 | D. 隐式信号 | 用户改写、重述、「不对，我的意思是」、复制后重发 | 阶段二 | 只在本地、权重低于显式反馈；需防误判 |
 | E. 认可示例 | 用户明确认可的助手回复片段，2–3 条 few-shot | 阶段三 | 每段 ≤80 字；用户可见、可删；来源记录 `session_id#seq` |
 
 **优先级**：显式反馈（C）> 手动旋钮（B）> 统计推断（A）；隐式信号（D）权重最低；few-shot（E）是表达示例的锚点。
 
-## 4. 特征口径与过滤（原型已实现）
+## 4. 特征口径与过滤（已实现）
+
+实现位置：`lib/style-profile.js`（`analyze` / `collectFromEntries` / `collectFromArchiveText` / `suggestPreferences`）；`scripts/style-profile-proto.mjs` 与 `memory_style` 工具复用同一份实现。
 
 - 只统计 `kind=turn` 的对话轮次，不统计 `memory_card` / `continuity_state`。
 - 用户侧排除：`system_context=true`、空文本、`>2000` 字符（粘贴/日志）、含代码块（```` ``` ````）。
@@ -87,66 +91,68 @@
 3. **长尾差距大**：助手 P90 1324 字 vs 用户 376 字（中位只差 1.36×、平均 1.99×）——技术型会话里长回答不少，
    长度策略应按场景（聊天短答 / 任务按需展开）分层，不能一刀切。
 4. **用户语气词密度其实很低（0.6 / 千字）**：说明「更像用户」不是多塞「啊 / 呢 / 吧」，而是先少一点排版腔、少一点 emoji 和长段落。
-5. 拟注入风格段草稿（85 tokens，见 §7 示例）聚焦「少列表/少标题/少加粗/少 emoji」，与上述读数一致。
+5. 阶段一实测（2026-12-27 21:2x 只读）：按上述统计给出的建议偏好（lists / headings / bold = avoid、emoji = low、colloquial = low）渲染出的风格段为 **110 tokens**（≤240 独立预算，见 §7 示例），聚焦「少列表 / 少小标题 / 少加粗 / 少 emoji」，与读数一致。
 
 **合成样例对照**：用户 0 分 vs 八股助手 68.8 分（自检通过），说明指标能分辨明显八股样本；真实数据表明当前输出的问题已从「套话」转向「格式与长度」。
 
 > 说明：真实库数字会随对话自然增长；上面的值只代表 2026-12-27 20:2x 的只读快照，不含任何原文内容。
 
-## 6. 风格画像 Schema（提案）
+## 6. 风格画像 Schema（已实现）
 
-建议独立文件 `<dataDir>/style-profile.json`（不塞进 `records.json`，避免 records 迁移；便于清空与导出）：
+独立文件 `<dataDir>/style-profile.json`（不塞进 `records.json`，避免 records 迁移；便于清空与导出）：
 
 ```json
 {
   "version": 1,
-  "enabled": false,
   "updatedAt": "2026-12-27T12:30:00.000Z",
   "samples": { "userMessages": 464, "assistantMessages": 1844 },
   "features": {
     "user": { "count": 464, "medianChars": 53, "p90Chars": 376, "listLineRate": 4.7, "per1000": { "cliche": 0.2, "modal": 0.6 }, "msgRates": { "hasBold": 1.5 } },
     "assistant": { "count": 1844, "medianChars": 72, "p90Chars": 1324, "listLineRate": 19.6, "per1000": { "cliche": 0.2, "modal": 0.1 }, "msgRates": { "hasBold": 40.3 } }
   },
+  "gap": { "lengthRatioMedian": 1.36, "listLineGap": 14.9, "clicheGap": 0, "eightLegUser": 9.1, "eightLegAssistant": 35.7 },
+  "eightLeg": { "user": 9.1, "assistant": 35.7 },
   "preferences": {
     "replyLength": "auto",
     "lists": "avoid",
     "headings": "avoid",
     "bold": "avoid",
     "emoji": "low",
-    "colloquial": "medium",
+    "colloquial": "low",
     "bannedPhrases": [],
     "notes": ""
   },
+  "suggested": { "replyLength": "auto", "lists": "avoid", "headings": "avoid", "bold": "avoid", "emoji": "low", "colloquial": "low", "bannedPhrases": [], "notes": "" },
   "fewShots": [],
   "origin": "stats"
 }
 ```
 
-- `preferences` 是用户可见/可改的旋钮，取值是枚举（或字符串列表）；`features` 是只读统计，重新统计会覆盖。
-- `fewShots` 阶段三启用：`[{ "id", "text", "source": { "sessionId", "seq" }, "addedAt" }]`，最多 3 条、每条 ≤80 字。
-- `origin` 记录最后一次写入来源：`stats` / `manual` / `feedback`。
+- `preferences` 是用户可见/可改的旋钮；`features` / `gap` / `eightLeg` / `suggested` 是只读统计，`rebuild` 会覆盖。
+- `enabled` 不存文件：**唯一开关是插件配置 `styleProfile.enabled`**（默认 `false`）；`minSamples` 默认 50、`maxTokens` 默认 240。`memory_style` 不切换开关（避免双源）。
+- `fewShots` 阶段三启用：`[{ "id", "text", "source": { "sessionId", "seq" }, "addedAt" }]`，最多 3 条、每条 ≤80 字（当前保留空数组）。
+- `origin` 记录最后一次写入来源：`stats` / `manual` / `feedback`（阶段一为 `stats` 或 `manual`）。
+- 加载时 `normalizeProfile` 校验/补齐字段：损坏的 JSON 或非对象按「无画像」处理；非法偏好回退默认值。
 
-## 7. 注入设计
+## 7. 注入设计（已实现）
 
-- **通道**：新增独立的 `systemPrompt.context` 段，`name: "companion-memory: style-profile"`，`order` 放在快照段与成长回顾之后
-  （成长回顾当前是 `CONTEXT_ORDER + 1`，建议本段 `CONTEXT_ORDER + 2`）。
-  **不进入快照的 `■ 内容` 区**，因此不影响现有注入缓存前缀审计（`scripts/cache-audit.mjs`）。
-- **预算**：新增 `budgets.styleProfileTokens`，默认 **240 tokens**，独立于 1600 快照预算；
-  超预算时先丢 `fewShots`，再按优先级截断约束行。本次真实库草稿实测 **85 tokens**（约每轮常驻 +85，相对 1,202 tokens 约 +7%）。
-- **渲染示例**（来自原型自动生成，真实库）：
+- **通道**：独立 `systemPrompt.context` 段，`name: "companion-memory: style-profile"`，`order` 在快照段与成长回顾之后（`CONTEXT_ORDER + 2`）。仅在配置 `styleProfile.enabled: true` 时注册，**默认关闭时完全不出现**；不进入快照的 `■ 内容` 区，不影响现有注入缓存前缀审计（`scripts/cache-audit.mjs`）。
+- **预算**：配置 `styleProfile.maxTokens` 默认 **240 tokens**（独立于 1600 快照预算；超预算时逐条丢弃放不下的约束行，保留标题与人格保护尾行）。2026-12-27 真实库实测注入段 **110 tokens**（相对每轮约 1,202 tokens 约 +9%）。
+- **渲染示例**（真实库统计建议偏好，`memory_style rebuild` 同源输出）：
 
 ```text
-【表达风格（opt-in 草案，未启用）】
-- 少用列表和标题：能用自然段说清就不列点。
-- 少用加粗和小标题，不要给每段起标签。
+【表达风格（可选；只影响表达方式，不改人格与记忆）】
+- 少用列表：能用自然段说清就不列点。
+- 少用小标题，不要给每段起标签。
+- 少用加粗。
 - 少用或不用 emoji。
+- 保持平实的口语，不用刻意加语气词。
 - 称呼与人格保持现状：本段只调表达方式，不覆盖人格与称呼偏好。
 ```
 
-- **生效条件**：`enabled === true`、样本数达到阈值（用户 ≥ 50 且助手 ≥ 50）、渲染非空。
-- **与现有策略段的关系**：策略段（约 544 tokens）已有通用表达约束；风格段只补充「个性化差距」，
-  不重复通用条款；两者冲突时（例如人格要求活泼、用户偏好极简），**表达偏好让步于人格底线（自称/称呼）**，
-  其余以用户显式偏好为优先。渲染时应使用正向表述（「先给结论，细节按需展开」而不是「不要啰嗦」），减少否定指令反效果。
+- **生效条件**：配置 `enabled === true`、画像存在、样本数达到 `minSamples`（默认 50，且至少各 1 条）、渲染非空。
+- **画像时机**：启用后启动时若 `style-profile.json` 不存在，后台自动 `rebuild` 一次（不阻塞首轮）；`memory_style { action: "rebuild" }` 可随时从归档只读重算；`clear` 后下次 `rebuild` 前不注入。
+- **与现有策略段的关系**：策略段（约 544 tokens）已有通用表达约束；风格段只补充「个性化差距」，不重复通用条款；两者冲突时，表达偏好让步于人格底线（自称/称呼），其余以用户显式偏好为优先。约束行使用正向/具体表述。
 - **缓存友好**：风格画像在两次重新统计之间稳定，且位于快照段之后；统计变化不会让快照内容区前缀失效。
 
 ## 8. 反馈闭环（阶段二，与 P2-2 合并）
@@ -158,38 +164,34 @@
 - 隐式信号（用户改写/重述）只做轻量计数，不自动改写关键词；连续多次同类信号才提示用户确认。
 - 所有反馈可查看、可撤销、可清空；`clear` 时一并清空。
 
-## 9. 生命周期与隐私
+## 9. 生命周期与隐私（阶段一已实现部分）
 
-- **存储**：独立 `style-profile.json`，与 `records.json` / `archive.jsonl` 同目录；只存聚合指标与（阶段三）用户确认的 few-shot 文本，
-  **不存用户原文**、不存记忆卡摘要；不联网、不调用外部模型。
-- **opt-in**：`style.enabled` 默认 `false`；关闭时不注入、不统计（或只保留上次画像但不更新——由配置项 `learn` 单独控制）。
-- **清除**：
-  - `memory_style` 工具（提案）：`show`（只读展示画像/当前偏好/样本数）、`rebuild`（从归档重算统计，可手动触发）、
-    `set`（修改 `preferences`）、`clear`（清空画像、反馈、fewShots）。
-  - `memory_archive purge` 清理归档后：重新统计（或标记画像过期，下次 `rebuild`/召回时重算）；
-    fewShots 的来源 `session_id#seq` 若已不在归档中，则删除对应示例。
-  - `memory_forget delete` 删除某条记忆卡不影响风格画像（画像不含记忆卡内容）；若未来画像引用记忆卡，则同步清理。
-- **导出/导入**：`memory_export` 可包含 `styleProfile` 字段（默认包含；可加参数排除）；`memory_import` 按同样合并/替换规则处理，
-  旧导出无该字段时保持目标现状。
+- **存储**：独立 `<dataDir>/style-profile.json`，与 `records.json` / `archive.jsonl` 同目录；只存聚合指标与偏好旋钮（few-shot 文本待阶段三），
+  **不存用户原文**、不存记忆卡摘要；不联网、不调用外部模型。`tests/style-profile.test.mjs` 含「画像不含原文」断言。
+- **opt-in**：配置 `styleProfile.enabled` 默认 `false`（唯一开关）；关闭时既不注入也不自动统计；`memory_style rebuild` 仍可手动重算（便于预览）。
+- **工具**（已实现）：`memory_style` 的 `show`（只读展示画像/偏好/样本数/当前注入段与 token 数）、`rebuild`（从归档只读重算统计；
+  默认保留已有偏好，`reset_preferences: true` 用统计建议覆盖）、`set`（修改偏好旋钮）、`clear`（删除画像文件并清空内存画像）。
+- **归档维护联动**：`memory_archive purge` 与 `reclassify_system_context` 改写了归档后，`refreshArchiveAfterMutation` 会顺带重算画像（失败只告警，不阻断清理）。
+- **清除**：`clear` 删除画像文件；`memory_forget delete` 删除记忆卡不影响风格画像（画像不含记忆卡内容）。
+- **导出/导入**：暂未包含 `styleProfile`（阶段二/三再定）；当前 `memory_export` 行为不变。
+- **隐私闸**：CI 检查 `style-profile.json` 不会被跟踪；统计只读归档、不输出原文。
 - **合规**：不推断敏感属性；不把风格画像用于跨用户共享；不随 dsh-m 或任何目录上传。
 
 ## 10. 评测方案
 
-1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test`，覆盖过滤规则、指标、风格段 token 上限（≤240）。
+1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test` + `tests/style-profile.test.mjs` 16 项，覆盖过滤规则、指标、偏好校验、渲染预算（≤240）、存储与 service 语义。
 2. **真实只读代理指标**（已实现）：用户 vs 助手在格式/长度/套话上的差距；可定期跑、观察趋势。
 3. **A/B 盲评**（待做）：
    - 取 20+ 组真实会话提示（脱敏后），同一提示分别用「关风格段 / 开风格段」生成回复；
    - 由用户或评审盲评：自然度（1–5）、八股感（1–5）、人格一致性（1–5）、信息准确性（是否受影响）；
    - 目标：自然度提升、八股感下降、人格一致性与准确性不显著下降。
-4. **回归门槛**（待做）：`npm test`、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；
-   风格预算独立、不超过 240 tokens；真实库每轮常驻成本增加 < 10%。
+4. **回归门槛**（已接入）：`npm test`（含 style-profile 16 项、output-schema 28 项/12 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量 110 tokens（约 +9%，在 <10% 内）。
 5. **验收建议**：A/B 盲评 ≥20 组且自然度显著提升、用户可在 1 步内关闭/清空；否则不默认启用。
 
 ## 11. 分阶段路线
 
 - **阶段 0（本次）**：设计草案 + 只读原型统计（✅ 2026-12-27）。
-- **阶段 1（MVP）**：`style` 配置（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、
-  合成测试、输出 Schema 契约测试、Token 基准更新；人工验证开/关效果。
+- **阶段 1（MVP）**：✅ 已实现（2026-12-27，未发布）：配置 `styleProfile`（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 16 项、output-schema 28 项（12 工具）、原型脚本复用 lib；Token 基准不回归。待做：真机开/关验证与 A/B 盲评。
 - **阶段 2**：反馈闭环（`memory_feedback` 风格反馈）、按场景分层（聊天 vs 任务）、隐式信号、偏差校正。
 - **阶段 3**：认可示例 few-shot（用户确认、可删）、可选 LLM 提炼（默认关）。
 - **不做**：模型微调、声学/语音风格学习、模仿用户口癖、跨用户共享画像。
@@ -203,22 +205,36 @@
 - **模型差异**：不同模型对肯定/否定风格指令的响应不同，风格段可能被忽略或过度执行；用短示例与正向表述缓解，并允许按模型关闭。
 - **效果度量**：代理指标不是「人感」；最终以盲评与用户主观反馈为准。
 - **预算与缓存**：独立 240-token 预算；段位置在快照之后，不破坏现有稳定前缀；内容每轮不重复计算（统计在重建时算好，注入只读缓存）。
+- **共享输出 schema 字段**：`changed` 已被 `memory_archive reclassify_system_context` 用作数字（重标条数），因此 `memory_style` 的布尔变化字段命名为 `preferencesChanged`；`tokens` 在共享 schema 里是 object，风格段 token 数用 `sectionTokens`。
 
-## 13. 原型用法
+## 13. 原型与工具用法
 
 ```bash
-# 合成自检（无真实数据、可进 CI）
+# 原型（只读）：合成自检 / 合成样例 / 真实归档只读
 node scripts/style-profile-proto.mjs --self-test
-
-# 合成样例报告
 node scripts/style-profile-proto.mjs
-
-# 只读统计真实归档
 node scripts/style-profile-proto.mjs --data-dir <dataDir>
 node scripts/style-profile-proto.mjs --archive <archive.jsonl>
-
-# 机器可读
 node scripts/style-profile-proto.mjs --data-dir <dataDir> --json
+
+# 测试
+node tests/style-profile.test.mjs
 ```
 
-注意：`--data-dir` 会对真实归档只读统计并打印聚合指标（不含原文）；输出请勿直接提交到公开仓库。
+启用（`cordis.patch.yml`，本地配置不要提交）：
+
+```yaml
+styleProfile:
+  enabled: true
+  minSamples: 50
+  maxTokens: 240
+```
+
+启用后重启客户端；若 `style-profile.json` 不存在，启动时会后台统计一次。之后可调用 `memory_style`：
+
+- `{ "action": "show" }` 查看画像、偏好与当前注入段；
+- `{ "action": "rebuild", "reset_preferences": true }` 重算统计并用建议覆盖偏好；
+- `{ "action": "set", "lists": "allow", "emoji": "low", "notes": "短一点" }` 手动调整；
+- `{ "action": "clear" }` 清空画像。
+
+注意：`--data-dir` 与 `memory_style rebuild` 会读取真实归档并生成聚合画像（不含原文）；画像文件属本地私密数据，请勿提交到公开仓库。
