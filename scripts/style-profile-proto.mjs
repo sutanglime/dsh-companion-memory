@@ -87,6 +87,7 @@ export function selfTest() {
     { enabled: true, minSamples: 0, maxTokens: 240 },
   )
   assert.ok(section.text.includes('少用列表'), '合成样例：风格段应包含少用列表的建议')
+  assert.ok(section.text.includes('场景规则'), '合成样例：有格式约束时应带技术/任务场景规则')
   assert.ok(section.tokens > 0 && section.tokens <= 240, `风格段 token 应在 240 内，实际 ${section.tokens}`)
 
   // 过滤规则：系统注入、代码块、超长、中断、纯工具调用都不进入统计

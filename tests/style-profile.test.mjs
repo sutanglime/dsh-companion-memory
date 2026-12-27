@@ -248,6 +248,8 @@ await test('启用且样本达标时渲染风格段：含约束行与人格保�
   assert.ok(result.text.includes('少用或不用 emoji'))
   assert.ok(result.text.includes('先给结论'))
   assert.ok(result.text.includes('少用加粗'))
+  assert.ok(result.text.includes('场景规则'), '有格式约束时应带上技术/任务场景例外')
+  assert.ok(result.text.includes('排错') && result.text.includes('步骤说明'))
   assert.ok(result.text.includes('称呼与人格保持现状'))
   assert.equal(result.tokens, estimateStyleTokens(result.text))
   assert.ok(result.tokens <= 240)
@@ -273,6 +275,24 @@ await test('预算截断：maxTokens 小时不超预算，至少保留标题与�
   assert.ok(result.text.includes('称呼与人格保持现状'))
   assert.ok(!result.text.includes('套话19号'), '放不下的约束行应被丢弃')
   assert.equal(renderStyleSection(heavy, { enabled: true, minSamples: 10, maxTokens: 60 }).text, result.text)
+})
+
+await test('场景规则：有格式约束时出现，偏好全 allow 时不出现', async () => {
+  const constrained = {
+    samples: { userMessages: 10, assistantMessages: 10 },
+    preferences: normalizePreferences({ lists: 'avoid' }),
+  }
+  const withRule = renderStyleSection(constrained, { enabled: true, minSamples: 10 })
+  assert.ok(withRule.text.includes('场景规则'))
+  assert.ok(withRule.text.includes('技术/任务型内容'))
+
+  const allowed = {
+    samples: { userMessages: 10, assistantMessages: 10 },
+    preferences: normalizePreferences({ lists: 'allow', headings: 'allow', bold: 'allow', emoji: 'normal', colloquial: 'medium' }),
+  }
+  const withoutRule = renderStyleSection(allowed, { enabled: true, minSamples: 10 })
+  assert.equal(withoutRule.text.includes('场景规则'), false, '偏好已全部允许格式时不需要场景例外')
+  assert.ok(withoutRule.tokens <= 240)
 })
 
 // ---------------------------------------------------------------------------
