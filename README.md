@@ -106,7 +106,9 @@
   `recall_only`（问到再说）、`unpin`、`allow_normal`。
 - `memory_continuity` — 写入基础人格与当前相处状态；`reset: true` 在用户明确要求时清空两者。
 - `memory_archive` — `stats` 归档量与会话分布、`backfill` 从会话日志回填历史轮次、
-  `purge` 清理本插件归档副本（按会话 / 按时间 / 全部，需用户明确依据）。
+  `purge` 清理本插件归档副本（按会话 / 按时间 / 全部，需用户明确依据）、
+  `reclassify_system_context` 重标旧版误标的 `<system-reminder>` / `<goal_round>` 归档轮次
+  （默认 dry-run，`apply: true` 才备份并写盘）。
 - `memory_export` — 导出「灵魂」：连续性状态（基础人格 / 当前相处状态 / state_version）与全部记忆卡
   （含 superseded 历史），可返回 JSON 文本或用 `file_path` 写盘；**不含 `archive.jsonl`**。
 - `memory_import` — 从 `memory_export` 的 JSON 文件或文本恢复。`merge`（默认）保留本机、相同 id 跳过、
@@ -233,6 +235,7 @@ archive.jsonl  原文归档（追加写）
 - **records v1→v2 迁移前备份（`lib/store-backup.js`，2026-12-27）**：首次落盘 v2 前把原始 `records.json` 逐字节备份为同目录 `records.pre-v2.bak.json`；只做一次、不覆盖已有备份、v2 与未来版本不备份、备份失败则不写 `records.json`。恢复步骤与边界见 [docs/MEMORY-MODEL.md](docs/MEMORY-MODEL.md) §6.1–6.3；11 项测试。
 - **DSH 0.4.0 兼容（2026-12-27）**：在 `0.4.0-rc.1` 上实测加载；`systemPrompt.section/context`、`ctx.tools.register`、`session/event`、`sessionQuery.listSessions/readSession`、`agentDefaultModel.currentSelection()` 与 `llm.stream` 均可用。归档 `system_context` 启发式新增消息开头的 `<system-reminder>` / `<goal_round>` 识别（保留旧文案匹配），避免新版提醒包装被当成用户发言；`looksLikeInjectedContext` 仍然不把正文中引用标签的普通发言误判为注入。
 - **Token 开销基准（`scripts/token-benchmark.mjs`，2026-12-27）**：全合成数据，量化策略段 + 快照的每轮常驻成本、卡片规模增长与召回增量；CI 运行。README 新增「Token 开销实测」表格与本机只读聚合（4 张卡时合成 983 / 实测 1,202 tokens 每轮）。
+- **归档召回与清理修复（2026-12-27）**：归档向量门控改为**逐条 cosine ≥ `minCosine` 才进 `items`**（不再用全库最高分放行多条低分 RRF 条目）；`VectorIndex.sync` 只删除无新增/全删为空时也会落盘；`memory_archive purge` 与 `reclassify_system_context` 之后立即重建索引并同步向量缓存。新增 `tests/archive-fixes.test.mjs` 7 项。
 
 ## 版本更新（v0.6.0，2026-12-26）
 
@@ -261,7 +264,7 @@ archive.jsonl  原文归档（追加写）
   实测较泛的口语描述只能命中泛词；专有名词则相当可靠。要真正解决同义问题，
   需要接向量模型或维护同义词表。
 - **`minScore` / `rareDfRatio` 只是工程初值**：需要按真实对话校准，别把它们当准确率承诺。
-- **泛词线索仍可能被归档通道误放行**：2026-12-27 实测「用户今天心情怎么样？」时卡片门控正确拒绝了全部 4 张卡，但归档的向量/词法通道仍接受了 3 条不相关旧记录；归档门控阈值还需后续校准，不能把「卡片门控修好了」当作整体精确率承诺。
+- **归档门控阈值仍需按真实对话校准**：卡片门控已能拒绝纯泛词卡片；归档向量通道已修复为逐条过线才选入 `items`，不会因一条记录过线而带出多条低分噪声；但 `minCosine` 本身对泛词线索仍可能误放行单条不相关记录，不能把门控当成精确率承诺。
 - **索引占用内存且随条目线性增长**：实测 1419 条约 28 MB 堆；到五万条量级需要靠
   `maxEntries` 上限保护，超出后检索质量会随 `degraded` 标注下降。
 - **归档单位是"消息"而非"交互轮次"**：一个用户交互会产生多步助手消息，所以归档里

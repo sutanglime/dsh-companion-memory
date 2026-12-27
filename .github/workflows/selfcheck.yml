@@ -63,6 +63,7 @@ jobs:
           node tests/card-gating.test.mjs
           node tests/output-schema.test.mjs
           node tests/migration-backup.test.mjs
+          node tests/archive-fixes.test.mjs
 
       - name: 注入缓存审计（合成数据）
         run: node scripts/cache-audit.mjs

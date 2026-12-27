@@ -5,7 +5,8 @@
  * 旧事只有用户给出线索时才通过 memory_recall 从冷库取回。
  */
 import { advanceCursor, deriveTurnEntry, fillCursor } from './lib/archive.js'
-import { ArchiveIndex } from './lib/archive-index.js'
+import { ArchiveIndex, refreshArchiveCaches } from './lib/archive-index.js'
+import { reclassifySystemContextInArchive } from './lib/archive-maintenance.js'
 import { VectorIndex } from './lib/vector-index.js'
 import { buildSnapshot, estimateTokens, lifecyclePass, resolveConfig } from './lib/engine.js'
 import { buildRecap, isQuietTime, isRecapDue, resolveRecapOptions } from './lib/growth-recap.js'
@@ -83,6 +84,15 @@ export async function apply(ctx, config) {
         warn(ctx, `dsh-companion-memory: 写入记忆失败：${error && error.message ? error.message : String(error)}`)
       })
     return persistQueue
+  }
+
+  /** 归档被维护性改写后，立即重建词法索引并同步向量缓存；失败只告警，下次召回会重试。 */
+  const refreshArchiveAfterMutation = async () => {
+    try {
+      await refreshArchiveCaches({ store, archiveIndex, vectorIndex })
+    } catch (error) {
+      warn(ctx, `dsh-companion-memory: 刷新归档索引/向量缓存失败：${error && error.message ? error.message : String(error)}`)
+    }
   }
 
   const runLifecycle = (force) => {
@@ -222,8 +232,9 @@ export async function apply(ctx, config) {
       if (before && typeof entry.at === 'string' && entry.at < before) return true
       return false
     })
-    // 归档变了，索引必须跟着失效，否则会召回已删除的原文。
-    if (removed > 0) archiveIndex.clear()
+    // 归档变了，索引与向量缓存必须立刻对齐；否则不仅会召回已删除原文，
+    // 已删条目的向量还会继续留在 vectors-*.bin 直到下一次召回。
+    if (removed > 0) await refreshArchiveAfterMutation()
     if (sessionId || all) {
       const watermarks = { ...(store.state.archive_watermarks ?? {}) }
       if (all) store.state.archive_watermarks = {}
@@ -242,6 +253,11 @@ export async function apply(ctx, config) {
     stats: () => store.archiveStats(),
     backfill: (limitPerSession) => runBackfill(limitPerSession),
     purge: (options) => purgeArchiveRange(options),
+    reclassifySystemContext: async (options = {}) => {
+      const result = await reclassifySystemContextInArchive(store.archivePath, { apply: options && options.apply === true })
+      if (result.ok && result.applied && result.changed > 0) await refreshArchiveAfterMutation()
+      return result
+    },
   }
 
   registerMemoryTools(ctx, {
