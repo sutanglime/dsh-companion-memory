@@ -37,7 +37,7 @@
     "cache-audit": "node scripts/cache-audit.mjs",
     "token-benchmark": "node scripts/token-benchmark.mjs",
     "style-profile-proto": "node scripts/style-profile-proto.mjs --self-test",
-    "test": "node selfcheck.mjs && node tests/session-summaries.test.mjs && node tests/transfer.test.mjs && node tests/dynamics.test.mjs && node tests/memory-center.test.mjs && node tests/model.test.mjs && node tests/entity-index.test.mjs && node tests/type-policy.test.mjs && node tests/checkup.test.mjs && node tests/injection-cache.test.mjs && node tests/growth-recap.test.mjs && node tests/card-gating.test.mjs && node tests/output-schema.test.mjs && node tests/migration-backup.test.mjs && node tests/archive-fixes.test.mjs && node tests/style-profile.test.mjs && node scripts/style-profile-proto.mjs --self-test"
+    "test": "node selfcheck.mjs && node tests/session-summaries.test.mjs && node tests/transfer.test.mjs && node tests/dynamics.test.mjs && node tests/memory-center.test.mjs && node tests/model.test.mjs && node tests/entity-index.test.mjs && node tests/type-policy.test.mjs && node tests/checkup.test.mjs && node tests/injection-cache.test.mjs && node tests/growth-recap.test.mjs && node tests/card-gating.test.mjs && node tests/output-schema.test.mjs && node tests/migration-backup.test.mjs && node tests/archive-fixes.test.mjs && node tests/style-profile.test.mjs && node scripts/style-profile-proto.mjs --self-test && node scripts/style-eval.mjs --self-test"
   },
   "dsh": {
     "bundle": {

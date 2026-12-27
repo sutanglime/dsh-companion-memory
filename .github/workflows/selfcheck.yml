@@ -69,6 +69,9 @@ jobs:
       - name: 表达风格原型自检（合成数据）
         run: node scripts/style-profile-proto.mjs --self-test
 
+      - name: 表达风格评测脚本自检（合成数据）
+        run: node scripts/style-eval.mjs --self-test
+
       - name: 注入缓存审计（合成数据）
         run: node scripts/cache-audit.mjs
 
