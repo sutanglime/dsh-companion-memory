@@ -60,6 +60,37 @@
 | 线索召回 | 三通道：记忆卡 `0.80*S + 0.20*C`（自带维度索引）+ 归档原文 BM25 词法检索 + 会话摘要层（40 条切窗关键词路由，仅在归档词法未放行时受控补位）；**都不惩罚年代** |
 | 预算约束 | 快照 1600 tokens = 固定 160 / 活跃 960 / 召回 480，互不借用 |
 
+## Token 开销实测（2026-12-27）
+
+> 口径先说清：token 数全部用插件内置的保守估算（`estimateTokens`：中文 1 字≈1 token，拉丁/数字/其他约 4 字符≈1 token），**不是具体厂商 tokenizer 的计费值**。`快照内容` = `buildSnapshot` 的固定 + 活跃（含连续性）预算口径；`快照全文` = `renderSnapshotText` 实际渲染文本的估算（含标题、统计行）；`每轮常驻合计` = 策略段 + 无召回时快照全文，未计服务商前缀缓存，`growthRecap` 默认关闭、不计入。可复现基准：`node scripts/token-benchmark.mjs`（[scripts/token-benchmark.mjs](scripts/token-benchmark.mjs)，全合成数据，不读真实记忆；CI 也会跑）。
+
+**合成基准**（固定策略段 544 tokens；4 种记忆卡规模）：
+
+| 记忆卡总数 | 实际注入（固定 + 活跃） | 快照内容 tokens（预算口径） | 快照全文 tokens（渲染） | 每轮常驻合计（策略 + 快照） |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 + 0 | 45 | 221 | 765 |
+| 4 | 1 + 3 | 299 | 439 | 983 |
+| 20 | 2 + 8 | 681 | 776 | 1320 |
+| 100 | 2 + 8 | 681 | 776 | 1320 |
+
+- 记忆卡从 4 张涨到 100 张，每轮常驻注入只从 **983 → 1320 tokens**（+337）；条数与预算封顶后不再线性增长（100 张场景实际只注入 2 条固定 + 8 条活跃）。
+- **召回按需付费**：20 张卡场景命中 3 条时，快照全文从 776 → 942 tokens（**+166 tokens**），3 条召回内容成本 201 tokens（在 480 预算内）；不调用 `memory_recall` 就没有这部分。
+- **归档不常驻**：合成 1000 轮 / 2000 条消息的全量原文约 61,802 tokens；插件只把它留在本地，按线索取回 ≤3 条 / ≤480 tokens。4 张卡时常驻注入 983 tokens 约相当于这份合成全量归档的 1.6%（只是规模参照）。
+
+**本机真实数据只读聚合**（2026-12-27；只统计数字，不输出任何记忆正文）：
+
+- 真实库：4 张有效卡（1 固定 + 3 活跃；其中 3 张活跃卡由自动提炼产生）、归档 5,295 条（原文约 559,718 tokens 估算）；
+- 策略段 **544 tokens**；快照全文 **658 tokens**（内部预算口径 444 / 1600）；每轮常驻合计约 **1,202 tokens**，约为该份全量归档原文估算的 **0.2%**；
+- 正常调用一次 `memory_recall` 命中 1 条：`used = 54 tokens`，快照预算口径 444 → 498 / 1600；
+- `memory_checkup`：`healthy: true`（4 张有效卡、无悬空 links）；卡片门控 38 项回归与 `eval/dynamics-eval.mjs --strict` 仍通过。
+
+**怎么读这张账**：
+
+- 常驻成本 = 固定的策略段（544 tokens）+ 有上限的快照（默认内容预算 ≤1600；渲染文本会略高于内容预算，因为含标题、统计行）。当前真实库每轮约 1.2k tokens；上下文预算越小，这段固定成本占比越高。
+- 真正省的是「不把全部历史塞进去」：旧事留在本地归档，只有命中线索才取回，单次 ≤3 条 / ≤480 tokens。
+- 若服务端支持提示词前缀缓存，前缀格式优化有额外收益：合成缓存审计里内容区稳定前缀约 **314 tokens**、跨轮公共前缀约 **344 tokens**（仅版本号变化时 522 字符 / 319 tokens），实际折扣由服务商缓存策略决定。
+- 未计入：`extract` 自动提炼（默认关闭，只有开启后才会触发额外模型调用，费用取决于 provider/model）、`growthRecap` 自动回顾（默认关闭，到期才额外注入 ≤400 字），以及 `memory_recall` 的工具调用本身。
+
 ## 工具
 
 - `memory_remember` — 写入/更新一条记忆卡（带来源片段、主题、维度索引、`keywords`；按共享关键词/主题自动建立双向 `links`）。新建卡若同时提供稳定的 `fact_key`，会自动把同键旧卡标记 `superseded`（事件 / 带日期键除外）。可选 `memory_type`（semantic / episodic / procedural）与 `confidence` / `importance`（0–1，预留给反馈校准）。
@@ -201,6 +232,7 @@ archive.jsonl  原文归档（追加写）
 - **工具输出 Schema 契约（`tests/output-schema.test.mjs`，2026-12-27）**：对真实注册的 11 个 `memory_*` 工具逐项校验 `output.schema`（原始值、JSON 往返、`output.render` 文本）与**无损 JSON**（原始对象里不能藏 `undefined` / `NaN` 等会被 `JSON.stringify` 静默丢弃的值）；把 extract / archive / checkup 的字符串错误统一包成 `{code,message}`，让缺失的 `memoryType`、`confidence`、`importance` 省略而不是输出 `null` 或 `undefined`。26 项。
 - **records v1→v2 迁移前备份（`lib/store-backup.js`，2026-12-27）**：首次落盘 v2 前把原始 `records.json` 逐字节备份为同目录 `records.pre-v2.bak.json`；只做一次、不覆盖已有备份、v2 与未来版本不备份、备份失败则不写 `records.json`。恢复步骤与边界见 [docs/MEMORY-MODEL.md](docs/MEMORY-MODEL.md) §6.1–6.3；11 项测试。
 - **DSH 0.4.0 兼容（2026-12-27）**：在 `0.4.0-rc.1` 上实测加载；`systemPrompt.section/context`、`ctx.tools.register`、`session/event`、`sessionQuery.listSessions/readSession`、`agentDefaultModel.currentSelection()` 与 `llm.stream` 均可用。归档 `system_context` 启发式新增消息开头的 `<system-reminder>` / `<goal_round>` 识别（保留旧文案匹配），避免新版提醒包装被当成用户发言；`looksLikeInjectedContext` 仍然不把正文中引用标签的普通发言误判为注入。
+- **Token 开销基准（`scripts/token-benchmark.mjs`，2026-12-27）**：全合成数据，量化策略段 + 快照的每轮常驻成本、卡片规模增长与召回增量；CI 运行。README 新增「Token 开销实测」表格与本机只读聚合（4 张卡时合成 983 / 实测 1,202 tokens 每轮）。
 
 ## 版本更新（v0.6.0，2026-12-26）
 
@@ -229,6 +261,7 @@ archive.jsonl  原文归档（追加写）
   实测较泛的口语描述只能命中泛词；专有名词则相当可靠。要真正解决同义问题，
   需要接向量模型或维护同义词表。
 - **`minScore` / `rareDfRatio` 只是工程初值**：需要按真实对话校准，别把它们当准确率承诺。
+- **泛词线索仍可能被归档通道误放行**：2026-12-27 实测「用户今天心情怎么样？」时卡片门控正确拒绝了全部 4 张卡，但归档的向量/词法通道仍接受了 3 条不相关旧记录；归档门控阈值还需后续校准，不能把「卡片门控修好了」当作整体精确率承诺。
 - **索引占用内存且随条目线性增长**：实测 1419 条约 28 MB 堆；到五万条量级需要靠
   `maxEntries` 上限保护，超出后检索质量会随 `degraded` 标注下降。
 - **归档单位是"消息"而非"交互轮次"**：一个用户交互会产生多步助手消息，所以归档里
