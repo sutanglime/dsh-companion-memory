@@ -61,7 +61,7 @@
 - [x] 记忆类型深化（基础版）：`lib/type-policy.js` 识别显式方法/经历类线索并给对应 `memory_type` 加 0.05 boost（无显式意图零影响）；`memory_remember` 支持显式 `memory_type`；候选/条目展示 `memoryType` / `typeLabel`；`confidence` / `importance` 可选字段已预留并接入工具写入、模型规范化与灵魂校验。英文意图词、更细排序留后续。
 - [x] 实体模型（基础版）：`lib/entity-index.js` 从 facets 建轻量实体索引（规范化、最长匹配、拉丁整词边界）；`recallByCue` 返回 `entities` / `entityScore`，命中 ≥2 个实体作为 strong 增强；A-MEM `links` 保留。别名/跨维度合并留后续。
 - [x] 扩展与迁移演练：`extensions` 扩展命名空间、旧数据升级、灵魂导出/导入往返、未来 schema 不降级、版本化迁移测试均已覆盖；新功能优先写入 `extensions` 或新增可选字段，不破坏既有字段语义。
-- [ ] 兼容旧数据与回退：迁移只发生在内存加载时、下一次写入落盘；保留迁移前备份/回退说明；确保 0.5.x 的 records.json、灵魂文档与导出格式仍可读。
+- [x] 兼容旧数据与回退（2026-12-27 收尾）：首次以 v2 落盘前自动逐字节备份原文件为 `records.pre-v2.bak.json`（只做一次、不覆盖、备份失败不写 records.json）；回退步骤写入 [MEMORY-MODEL.md](MEMORY-MODEL.md) §6.1–6.3；0.5.x 的 records.json / 灵魂文档仍可读，未来版本不降级。
 - 验收：模型文档 + 迁移/兼容测试 + 现有自检/评测不下降；合并计划（P4-1）只在模型稳定后才启动 M2/M3。
 
 ## P2 —— 中期（体验与生态）
@@ -73,6 +73,7 @@
 
 ### P2-2 召回反馈闭环 + 管理界面
 - ✅ 记忆体检 `memory_checkup`（2026-12-25，先行）：只读检查重复 `fact_key` / 近重复摘要 / 悬空 links / 缺出处 / 时间线 / 分值类型 / 快照预算，输出问题与建议；不修改记忆。
+- ✅ 卡片召回分层门控（2026-12-27，先行）：`lib/card-gating.js` 接入 `recallByCue`；普通卡片必须有实词重合，再按 quote / 多实体 / strong / 维度命中 / 纯词面（`selection.minCardMatchScore` 默认 0.065）分层接受；只共享泛词的弱卡只进 `candidates`。附 38 项回归；`dynamics-eval --strict` 与 `selfcheck` 不回归。
 - [ ] 用户对回忆的反馈（对 / 不对 / 不记得）→ 门控阈值自校准（`confidence` / `importance` 字段已预留）
 - [ ] 记忆管理：可视化管理界面/图谱/看板（工具层已有 remember/recall/forget/checkup/recap）
 
@@ -183,7 +184,7 @@
 | 记忆卡数 | 0 | 真实对话中自动积累 |
 | 全量向量构建 | ~15s / 1824 条 | 增量 < 100ms |
 
-**下一步（建议）**：先完善 **P1-4 记忆体结构与模型**（类型深化、实体索引、迁移与扩展契约），把预留升级空间做扎实；合并计划 P4-1（原 P2-5）移到远期，等模型稳定后再启动 M2 教导层与 M3 Q群适配。
+**下一步（建议）**：先做 **P2-2 反馈闭环**（对 / 不对 / 不记得 → 阈值与门控校准）与只读管理界面；随后推进 P1-2 归档按轮聚合 + 长消息分段、P0-2 脱敏评测进 CI 硬门限；P1-3 SQLite 存储升级与 P2-1 可插拔 embedding 视数据规模排期。P4-1 M2–M4 继续暂缓。
 
 ---
 
@@ -192,7 +193,7 @@
 - ✅ **P0-1 自动记忆卡提炼**：`lib/extract.js`（后台触发 `maybeExtract` + `memory_extract` 工具手动触发；出处逐字校验、fact_key/摘要去重、watermark、失败静默降级；`extract.enabled` 默认 false）。自检 46→51 项。
 - ✅ **P0-2 评测扩容**：34 关键词 + 34 改写 + 14 反例（原 16+16+6）；向量实现链路复测：关键词 accepted 33/34、items 31/34；改写 accepted 34/34、items 28/34；反例 0/14。**CI 门限仍待办**（评测用例含隐私，需要脱敏样本或外置）。
 - ✅ **P0-2 下一批：Dynamics / Generalization 评测**：`eval/dynamics-eval.mjs` + 合成 `dynamics-fixtures.json` / `dynamics-cases.json`（4 状态更新 + 2 迁移 + 5 记忆卡用例）。P1-1 修复前基线：`stale_answer 2/4`、`autoSuperseded=false`；修复后：`update_hit@3 4/4`、`stale_answer 0/4`、`update_answer_hit 1/4`（纯中文线索仍被原门控挡住）、手动 supersede 2/2、自动 supersede 生效；`--strict` 已通过。详见 `eval/DYNAMICS-RESULTS.md`。
-- ⏳ P0-3：待 DSH 重启后验证本地 `vector.enabled` + 自动提炼的真实 LLM 调用。
+- ⏳ P0-3：本地 `vector.enabled` 已在真实环境验证（2300+ 向量、`lastError: null`）；自动提炼的真实 LLM 调用仍待验收。
 - ✅ **A-MEM 式关键词关联**：memory card 增加 keywords + links（共享 keywords/topics/实体名自动双向链接）；引擎 recordText/matchedDimensions 纳入 keywords。selfcheck 51→53 项（+「灵魂可移植性」自检）。
 - ✅ **会话摘要层（LiCoMemory 灵感，P1-4 前菜）**：`lib/session-summaries.js` 按 40 条对话切窗生成抽取式 summary + keys，`memory_recall` 在归档 BM25 未放行时作为第三条通道受控补位（要求原文覆盖率 ≥0.75，注入始终是带 `session_id#seq` 出处的原文）。真实快照（向量关闭）34 正例：accepted 19→23、items 命中 19→22、反例误收 0/14。摘要不落盘（派生缓存）。
 - ✅ **灵魂导出 / 导入（BMAM，P2-4 前菜）**：`lib/transfer.js` + `memory_export` / `memory_import` 工具；导出连续性 + 全部记忆卡（含 superseded 历史），merge / replace 语义、replace 需 confirm+reason、悬空 links 清理、坏输入拒绝与失败回滚。不含 `archive.jsonl`（需另行迁移）。
@@ -206,3 +207,6 @@
 - ✅ **注入缓存前缀格式优化 + 召回标签修正（2026-12-25）**：`render.js` 把版本号、条数、token 用量统一移入紧邻召回段之前的 `■ 快照统计` 段（`⚠ 固定事实超限` 一并移入尾部），内容区标题保持稳定，`本线索召回` 仍为最后一段；`injection-cache.js` 的易变尾部从 `■ 快照统计` 或 `■ 本线索召回` 起算，并校验统计段至多一个且紧邻召回之前。合成基准：内容区稳定前缀 514 字符（约 314 tokens）；仅版本号变化时公共前缀 522 字符（约 319 tokens，旧格式约 90 字符）；连续性正文更新时在内容变化处分叉（135 字符 / 约 89 tokens）。`memory_recall`：只有弱候选时返回 `not_found`（候选保留），`degraded` 仅在归档索引真实降级时出现、未降级时省略字段（DSH 输出 schema 要求 string，传 null 会导致工具调用报错）。`tests/injection-cache.test.mjs` 31→33 项；`selfcheck.mjs` 73→75 项；CI 缓存审计步骤按新格式运行。
 - ✅ **P4-1（原 P2-5）M0/M1（2026-12-25）**：[ADR-001](ADR-001-memory-scope-isolation.md) 锁定作用域模型与威胁模型；`lib/scopes.js` 作用域解析/校验/目录映射；`lib/memory-center.js` 按作用域物理隔离的 `MemoryCenter`（默认 private 兼容旧根目录，其余 `scopes/<kind>/<id>`）、按作用域导出/导入、append-only 审计；灵魂文档新增可选 `scope`（旧文档兼容）；`memory_import` 增加作用域校验。`tests/memory-center.test.mjs` 11 项；`selfcheck.mjs` 63→65 项。
 - ⏳ **P4-1 后续（低优先级，暂缓）**：M2 教导层（`teaching` schema、优先级注入、试运行/审批/回滚）、M3 Q群大肥鱼适配器（待大肥鱼接入方式）、M4 `shared` 提升桥接与红队试点；等 P1-4 记忆体结构与模型完善后再启动。
+- ✅ **卡片召回门控校准（2026-12-27）**：`lib/card-gating.js`（实词/泛词判定 + 分层门控）；`selection.minCardMatchScore` 默认 0.065 只作用于纯词面层；strong 需有实词重合，quote 与 ≥2 实体命中直接放行；被拒弱卡保留在 `candidates` 并带 `accepted/gateTier/gateReason/contentOverlap`；`ambiguous` 只按接受候选计算。`tests/card-gating.test.mjs` 38 项；`selfcheck.mjs` 75 项不变；`dynamics-eval --strict` 通过。
+- ✅ **工具输出 Schema 契约测试（2026-12-27）**：`tests/output-schema.test.mjs` 25 项；真实调用 11 个 `memory_*` 工具，对原始值、JSON 往返与 `output.render` 文本做 schema 校验；修复 extract / archive / checkup 的字符串错误（统一为 `{code,message}`）和未来记录缺失 `memoryType` 的 `null` 输出。
+- ✅ **迁移前备份与回退（2026-12-27）**：`lib/store-backup.js` + `MemoryStore` 首次 v2 落盘前逐字节备份 `records.pre-v2.bak.json`；只做一次/不覆盖/失败不写 records/未来版本不备份不降级；`tests/migration-backup.test.mjs` 11 项；流程写入 `docs/MEMORY-MODEL.md` §6.1–6.3；P1-4 兼容旧数据与回退收尾完成。

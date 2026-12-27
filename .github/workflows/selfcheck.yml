@@ -60,6 +60,9 @@ jobs:
           node tests/checkup.test.mjs
           node tests/injection-cache.test.mjs
           node tests/growth-recap.test.mjs
+          node tests/card-gating.test.mjs
+          node tests/output-schema.test.mjs
+          node tests/migration-backup.test.mjs
 
       - name: 注入缓存审计（合成数据）
         run: node scripts/cache-audit.mjs
