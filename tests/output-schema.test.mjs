@@ -212,6 +212,44 @@ async function withHarness(options, fn) {
   })
 }
 
+/** 递归收集不能无损经过 JSON 往返的值。 */
+function collectNonLossless(value, at, errors, seen = new Set()) {
+  if (value === null) return
+  const kind = typeof value
+  if (kind === 'undefined') {
+    errors.push(`${at} 是 undefined`)
+    return
+  }
+  if (kind === 'number') {
+    if (!Number.isFinite(value)) errors.push(`${at} 不是有限数（${String(value)}）`)
+    return
+  }
+  if (kind === 'function' || kind === 'symbol' || kind === 'bigint') {
+    errors.push(`${at} 是 ${kind}`)
+    return
+  }
+  if (kind !== 'object') return
+  if (seen.has(value)) {
+    errors.push(`${at} 存在循环引用`)
+    return
+  }
+  seen.add(value)
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      if (!(index in value)) errors.push(`${at}[${index}] 是稀疏空位`)
+      else collectNonLossless(value[index], `${at}[${index}]`, errors, seen)
+    }
+  } else {
+    const proto = Object.getPrototypeOf(value)
+    if (proto !== Object.prototype && proto !== null) {
+      errors.push(`${at} 不是普通对象（${Object.prototype.toString.call(value)}）`)
+      return
+    }
+    for (const [key, item] of Object.entries(value)) collectNonLossless(item, `${at}.${key}`, errors, seen)
+  }
+  seen.delete(value)
+}
+
 /**
  * 校验一次工具返回值：
  * 1) 原始结果按 output.schema 校验（含 null/NaN 等 JSON 之外的隐患）；
@@ -221,6 +259,11 @@ async function withHarness(options, fn) {
 function assertOutputContract(definition, args, value, label) {
   const output = definition.output
   assert.ok(output && output.schema && typeof output.schema === 'object', `${label}: 缺少 output.schema`)
+  // DSH 还要求返回值是“无损 JSON”：原始对象里不能藏 undefined / NaN / Infinity / 函数等
+  // 会被 JSON.stringify 静默丢弃或改写的值（只在候选等未声明子结构里也成立）。
+  const losslessErrors = []
+  collectNonLossless(value, 'value', losslessErrors)
+  assert.deepEqual(losslessErrors, [], `${label}: 返回值不是无损 JSON：${losslessErrors.join('；')}`)
   const rawErrors = validateSchema(output.schema, value, 'value')
   assert.deepEqual(rawErrors, [], `${label}: 返回值不符合 output.schema：${rawErrors.join('；')}`)
 
@@ -331,6 +374,16 @@ await test('轻量校验器能复现 DSH 的 value.<字段> must be a <类型> �
   )
   // schema 未声明 additionalProperties:false 时，额外字段（如 created/heat/channels）与 DSH 一样放行。
   assert.deepEqual(validateSchema(schema, { ok: true, created: true, channels: { cards: {} } }), [])
+})
+
+await test('无损 JSON 校验能识别隐藏的 undefined / NaN', () => {
+  const errors = []
+  collectNonLossless({ ok: true, candidates: [{ confidence: undefined, importance: Number.NaN }] }, 'value', errors)
+  assert.ok(errors.some((message) => message.includes('confidence 是 undefined')))
+  assert.ok(errors.some((message) => message.includes('importance 不是有限数')))
+  const cleanErrors = []
+  collectNonLossless({ ok: true, list: [1, 'a', null, { x: 0.5 }] }, 'value', cleanErrors)
+  assert.deepEqual(cleanErrors, [])
 })
 
 await test('全部 11 个 memory_* 工具注册，output.schema 关键类型声明不被放宽', async () => {

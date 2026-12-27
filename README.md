@@ -198,7 +198,7 @@ archive.jsonl  原文归档（追加写）
 ## 开发中（未发布）
 
 - **卡片召回分层门控（`lib/card-gating.js`，2026-12-27）**：普通（非 strong）卡片必须有实词重合，再按 quote / 多实体 / strong / 维度命中 / 纯词面上 `selection.minCardMatchScore`（默认 `0.065`）分层接受；只共享「用户」等泛词的弱卡只留在 `candidates`（带 `accepted:false`、`gateTier`、`gateReason`、`contentOverlap`），不进入 `items` 与召回预算。`ambiguous` 只按被接受候选计算。合成校准与 38 项回归见 `tests/card-gating.test.mjs`，`dynamics-eval --strict` 不回归。
-- **工具输出 Schema 契约（`tests/output-schema.test.mjs`，2026-12-27）**：对真实注册的 11 个 `memory_*` 工具逐项校验 `output.schema`（原始值、JSON 往返、`output.render` 文本）；把 extract / archive / checkup 的字符串错误统一包成 `{code,message}`，并让缺失的 `memoryType` 省略而不是输出 `null`。25 项。
+- **工具输出 Schema 契约（`tests/output-schema.test.mjs`，2026-12-27）**：对真实注册的 11 个 `memory_*` 工具逐项校验 `output.schema`（原始值、JSON 往返、`output.render` 文本）与**无损 JSON**（原始对象里不能藏 `undefined` / `NaN` 等会被 `JSON.stringify` 静默丢弃的值）；把 extract / archive / checkup 的字符串错误统一包成 `{code,message}`，让缺失的 `memoryType`、`confidence`、`importance` 省略而不是输出 `null` 或 `undefined`。26 项。
 - **records v1→v2 迁移前备份（`lib/store-backup.js`，2026-12-27）**：首次落盘 v2 前把原始 `records.json` 逐字节备份为同目录 `records.pre-v2.bak.json`；只做一次、不覆盖已有备份、v2 与未来版本不备份、备份失败则不写 `records.json`。恢复步骤与边界见 [docs/MEMORY-MODEL.md](docs/MEMORY-MODEL.md) §6.1–6.3；11 项测试。
 
 ## 版本更新（v0.6.0，2026-12-26）
