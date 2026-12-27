@@ -389,6 +389,51 @@ await check('harness 注入的运行时上下文被标记，不当作人话', ()
     { id: 's1' },
   )
   assert.equal(entry.system_context, true)
+  // DSH 0.4 起运行时上下文加 <system-reminder> 包装，记忆快照标记可能落在 240 字之后。
+  const wrappedSnapshot = deriveTurnEntry(
+    {
+      type: 'user/message',
+      seq: 15,
+      time: NOW,
+      data: {
+        role: 'user',
+        content: [{ type: 'text', text: `<system-reminder>\nThe following context is injected by the host.\n${'说明'.repeat(140)}\n【陪伴记忆快照】合成快照` }],
+      },
+    },
+    { id: 's1' },
+  )
+  assert.equal(wrappedSnapshot.system_context, true)
+  const wrappedPtc = deriveTurnEntry(
+    {
+      type: 'user/message',
+      seq: 16,
+      time: NOW,
+      data: { role: 'user', content: [{ type: 'text', text: '<system-reminder>\nThis session has a fresh persistent PTC environment.' }] },
+    },
+    { id: 's1' },
+  )
+  assert.equal(wrappedPtc.system_context, true)
+  const wrapperedGoal = deriveTurnEntry(
+    {
+      type: 'user/message',
+      seq: 17,
+      time: NOW,
+      data: { role: 'user', content: [{ type: 'text', text: '<goal_round> Objective: 合成目标' }] },
+    },
+    { id: 's1' },
+  )
+  assert.equal(wrapperedGoal.system_context, true)
+  // 真正用户发言里引用提醒标记（不在开头）时，不能被误判为注入。
+  const quoted = deriveTurnEntry(
+    {
+      type: 'user/message',
+      seq: 18,
+      time: NOW,
+      data: { role: 'user', content: [{ type: 'text', text: '今天好累\n我在日志里看到 <system-reminder> 这样的标签' }] },
+    },
+    { id: 's1' },
+  )
+  assert.equal(quoted.system_context, false)
 })
 await check('助手工具轮也留档，正文为空时记下工具名', () => {
   const entry = deriveTurnEntry(
