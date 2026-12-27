@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { ArchiveIndex } from '../lib/archive-index.js'
+import { reclassifySystemContextInArchive } from '../lib/archive-maintenance.js'
 import { resolveConfig } from '../lib/engine.js'
 import { MemoryStore } from '../lib/store.js'
 import { registerMemoryTools } from '../lib/tools.js'
@@ -185,6 +186,8 @@ async function createHarness(root, options = {}) {
             })
             return { ok: true, removed, note: '测试用归档清理完成。' }
           },
+          reclassifySystemContext: async (options = {}) =>
+            reclassifySystemContextInArchive(store.archivePath, { apply: options.apply === true }),
         }
   const { ctx, tools } = fakeToolCtx()
   registerMemoryTools(ctx, {
@@ -718,6 +721,52 @@ await test('memory_archive：上游字符串 error 被规范成 error 对象；�
     const unavailable = await call(harness, 'memory_archive', { action: 'stats' }, 'memory_archive(archive_unavailable)')
     assert.equal(unavailable.ok, false)
     assert.equal(unavailable.error.code, 'archive_unavailable')
+  })
+})
+
+await test('memory_archive：reclassify_system_context dry-run/apply 输出符合 schema，且不与 candidates 数组字段冲突', async () => {
+  await withHarness({}, async (harness) => {
+    await harness.store.archiveTurn({
+      kind: 'turn',
+      session_id: 's1',
+      seq: 1,
+      at: ISO,
+      speaker: 'user',
+      text: '<system-reminder>\n合成提醒包装',
+      system_context: false,
+    })
+    const dry = await call(
+      harness,
+      'memory_archive',
+      { action: 'reclassify_system_context' },
+      'memory_archive(reclassify dry-run)',
+    )
+    assert.equal(dry.ok, true)
+    assert.equal(dry.dryRun, true)
+    assert.equal(dry.candidateCount, 1)
+    assert.equal(Object.hasOwn(dry, 'candidates'), false, '数值候选数必须叫 candidateCount，不能占用 candidates 数组字段')
+    assert.equal(Object.hasOwn(dry, 'backup'), true)
+    assert.equal(dry.backup, null)
+
+    const applied = await call(
+      harness,
+      'memory_archive',
+      { action: 'reclassify_system_context', apply: true },
+      'memory_archive(reclassify apply)',
+    )
+    assert.equal(applied.ok, true)
+    assert.equal(applied.applied, true)
+    assert.equal(applied.changed, 1)
+    assert.equal(typeof applied.backup, 'string')
+
+    const again = await call(
+      harness,
+      'memory_archive',
+      { action: 'reclassify_system_context' },
+      'memory_archive(reclassify again)',
+    )
+    assert.equal(again.candidateCount, 0)
+    assert.equal(again.changed, 0)
   })
 })
 
