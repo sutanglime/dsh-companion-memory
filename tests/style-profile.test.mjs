@@ -174,6 +174,7 @@ await test('suggestPreferences：列表/标题/加粗/长度/套话/emoji/口语
   assert.equal(p2.bold, 'avoid')
   assert.equal(p2.replyLength, 'short')
   assert.equal(p2.emoji, 'normal')
+  assert.equal(p2.colloquial, undefined, '用户语气词少时不应自动建议 colloquial=low（以免压低人格表达）')
 })
 
 await test('mergePreferences：非法枚举与未知键被忽略，bannedPhrases 去重截断，notes 截断', async () => {
@@ -351,10 +352,24 @@ await test('buildProfileFromArchiveText：已有偏好默认保留；reset 时�
   assert.equal(kept.profile.preferences.notes, '用户手动设置')
   assert.equal(kept.profile.suggested.lists, 'avoid')
   assert.equal(kept.profile.fewShots.length, 1)
+  assert.equal(kept.profile.origin, 'manual')
 
   const reset = buildProfileFromArchiveText(raw, { existing, keepPreferences: false, now: Date.parse(ISO) })
   assert.equal(reset.profile.preferences.lists, 'avoid')
   assert.equal(reset.profile.preferences.notes, '')
+  assert.equal(reset.profile.origin, 'stats')
+})
+
+await test('buildProfileFromArchiveText：未手动设置过（origin=stats）的旧建议会被新统计建议替换', async () => {
+  const raw = syntheticArchiveText()
+  const existing = {
+    preferences: normalizePreferences({ lists: 'allow', emoji: 'off' }),
+    origin: 'stats',
+  }
+  const rebuilt = buildProfileFromArchiveText(raw, { existing, now: Date.parse(ISO) })
+  assert.equal(rebuilt.profile.origin, 'stats')
+  assert.equal(rebuilt.profile.preferences.lists, 'avoid', '未手动设置过的偏好应跟随新建议，而不是固化第一次的值')
+  assert.equal(rebuilt.profile.preferences.emoji, 'low')
 })
 
 // ---------------------------------------------------------------------------
@@ -382,6 +397,7 @@ await test('service：默认关闭不渲染；rebuild/set/clear 行为与持久�
     assert.equal(rebuilt.ok, true)
     assert.equal(rebuilt.rebuilt, true)
     assert.equal(rebuilt.profile.samples.userMessages, 8)
+    assert.equal(rebuilt.profile.origin, 'stats')
     assert.ok(rebuilt.section.includes('少用列表'))
     assert.ok(rebuilt.sectionTokens > 0 && rebuilt.sectionTokens <= 240)
     assert.ok((await readFile(styleProfilePath(dir), 'utf8')).includes('"samples"'))
@@ -397,9 +413,15 @@ await test('service：默认关闭不渲染；rebuild/set/clear 行为与持久�
     const same = await service.set({ lists: 'allow', notes: '短一点' })
     assert.equal(same.preferencesChanged, false)
 
+    const keptAfterManual = await service.rebuild()
+    assert.equal(keptAfterManual.profile.preferences.lists, 'allow', '手动设置过的偏好应保留')
+    assert.equal(keptAfterManual.profile.preferences.notes, '短一点')
+    assert.equal(keptAfterManual.profile.origin, 'manual')
+
     const reset = await service.rebuild({ resetPreferences: true })
     assert.equal(reset.profile.preferences.lists, 'avoid')
     assert.equal(reset.profile.preferences.notes, '')
+    assert.equal(reset.profile.origin, 'stats')
 
     const cleared = await service.clear()
     assert.deepEqual(cleared, { ok: true, cleared: true })

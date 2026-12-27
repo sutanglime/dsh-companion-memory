@@ -89,7 +89,7 @@
 - 常驻成本 = 固定的策略段（544 tokens）+ 有上限的快照（默认内容预算 ≤1600；渲染文本会略高于内容预算，因为含标题、统计行）。当前真实库每轮约 1.2k tokens；上下文预算越小，这段固定成本占比越高。
 - 真正省的是「不把全部历史塞进去」：旧事留在本地归档，只有命中线索才取回，单次 ≤3 条 / ≤480 tokens。
 - 若服务端支持提示词前缀缓存，前缀格式优化有额外收益：合成缓存审计里内容区稳定前缀约 **314 tokens**、跨轮公共前缀约 **344 tokens**（仅版本号变化时 522 字符 / 319 tokens），实际折扣由服务商缓存策略决定。
-- 未计入：`extract` 自动提炼（默认关闭，只有开启后才会触发额外模型调用，费用取决于 provider/model）、`growthRecap` 自动回顾（默认关闭，到期才额外注入 ≤400 字）、`styleProfile` 表达风格适配（默认关闭，开启后真实库当前画像注入段约 110 tokens/轮，独立 240 预算，另计），以及 `memory_recall` 的工具调用本身。
+- 未计入：`extract` 自动提炼（默认关闭，只有开启后才会触发额外模型调用，费用取决于 provider/model）、`growthRecap` 自动回顾（默认关闭，到期才额外注入 ≤400 字）、`styleProfile` 表达风格适配（默认关闭，开启后真实库当前画像注入段约 93 tokens/轮，独立 240 预算，另计），以及 `memory_recall` 的工具调用本身。
 
 ## 工具
 
@@ -234,7 +234,7 @@ archive.jsonl  原文归档（追加写）
 
 ## 开发中（未发布）
 
-- **表达风格适配（语感记忆）阶段一 MVP（2026-12-27）**：新增 `lib/style-profile.js`、`memory_style` 工具与独立注入段（默认关闭，`styleProfile.enabled: true` 开启）；从归档只读统计用户/助手表达特征，生成独立 240-token 预算的风格约束段（真实库当前约 110 tokens/轮），只调表达方式、不改人格与记忆；`tests/style-profile.test.mjs` 16 项、output-schema 28 项（12 个 `memory_*` 工具）。设计、边界与后续阶段见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)。
+- **表达风格适配（语感记忆）阶段一 MVP（2026-12-27）**：新增 `lib/style-profile.js`、`memory_style` 工具与独立注入段（默认关闭，`styleProfile.enabled: true` 开启）；从归档只读统计用户/助手表达特征，生成独立 240-token 预算的风格约束段（真实库当前约 93 tokens/轮），只调表达方式、不改人格与记忆；`tests/style-profile.test.mjs` 17 项、output-schema 28 项（12 个 `memory_*` 工具）。设计、边界与后续阶段见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)。
 
 ## 版本更新（v0.7.0，2026-12-27）
 

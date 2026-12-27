@@ -91,7 +91,7 @@
 3. **长尾差距大**：助手 P90 1324 字 vs 用户 376 字（中位只差 1.36×、平均 1.99×）——技术型会话里长回答不少，
    长度策略应按场景（聊天短答 / 任务按需展开）分层，不能一刀切。
 4. **用户语气词密度其实很低（0.6 / 千字）**：说明「更像用户」不是多塞「啊 / 呢 / 吧」，而是先少一点排版腔、少一点 emoji 和长段落。
-5. 阶段一实测（2026-12-27 21:2x 只读）：按上述统计给出的建议偏好（lists / headings / bold = avoid、emoji = low、colloquial = low）渲染出的风格段为 **110 tokens**（≤240 独立预算，见 §7 示例），聚焦「少列表 / 少小标题 / 少加粗 / 少 emoji」，与读数一致。
+5. 阶段一实测（2026-12-27 只读）：建议偏好为 lists / headings / bold = avoid、emoji = low，colloquial 保持默认 medium（用户语料里语气词少只是事实，不等于想把助手说成机器人味，因此不自动建议 low）；渲染出的风格段为 **93 tokens**（≤240 独立预算，见 §7 示例），聚焦「少列表 / 少小标题 / 少加粗 / 少 emoji」。（首版曾因自动建议 colloquial=low 为 110 tokens，已于同日修复。）
 
 **合成样例对照**：用户 0 分 vs 八股助手 68.8 分（自检通过），说明指标能分辨明显八股样本；真实数据表明当前输出的问题已从「套话」转向「格式与长度」。
 
@@ -118,11 +118,11 @@
     "headings": "avoid",
     "bold": "avoid",
     "emoji": "low",
-    "colloquial": "low",
+    "colloquial": "medium",
     "bannedPhrases": [],
     "notes": ""
   },
-  "suggested": { "replyLength": "auto", "lists": "avoid", "headings": "avoid", "bold": "avoid", "emoji": "low", "colloquial": "low", "bannedPhrases": [], "notes": "" },
+  "suggested": { "replyLength": "auto", "lists": "avoid", "headings": "avoid", "bold": "avoid", "emoji": "low", "colloquial": "medium", "bannedPhrases": [], "notes": "" },
   "fewShots": [],
   "origin": "stats"
 }
@@ -137,7 +137,7 @@
 ## 7. 注入设计（已实现）
 
 - **通道**：独立 `systemPrompt.context` 段，`name: "companion-memory: style-profile"`，`order` 在快照段与成长回顾之后（`CONTEXT_ORDER + 2`）。仅在配置 `styleProfile.enabled: true` 时注册，**默认关闭时完全不出现**；不进入快照的 `■ 内容` 区，不影响现有注入缓存前缀审计（`scripts/cache-audit.mjs`）。
-- **预算**：配置 `styleProfile.maxTokens` 默认 **240 tokens**（独立于 1600 快照预算；超预算时逐条丢弃放不下的约束行，保留标题与人格保护尾行）。2026-12-27 真实库实测注入段 **110 tokens**（相对每轮约 1,202 tokens 约 +9%）。
+- **预算**：配置 `styleProfile.maxTokens` 默认 **240 tokens**（独立于 1600 快照预算；超预算时逐条丢弃放不下的约束行，保留标题与人格保护尾行）。2026-12-27 真实库实测注入段 **93 tokens**（相对每轮约 1,202 tokens 约 +8%）。
 - **渲染示例**（真实库统计建议偏好，`memory_style rebuild` 同源输出）：
 
 ```text
@@ -146,7 +146,6 @@
 - 少用小标题，不要给每段起标签。
 - 少用加粗。
 - 少用或不用 emoji。
-- 保持平实的口语，不用刻意加语气词。
 - 称呼与人格保持现状：本段只调表达方式，不覆盖人格与称呼偏好。
 ```
 
@@ -170,7 +169,7 @@
   **不存用户原文**、不存记忆卡摘要；不联网、不调用外部模型。`tests/style-profile.test.mjs` 含「画像不含原文」断言。
 - **opt-in**：配置 `styleProfile.enabled` 默认 `false`（唯一开关）；关闭时既不注入也不自动统计；`memory_style rebuild` 仍可手动重算（便于预览）。
 - **工具**（已实现）：`memory_style` 的 `show`（只读展示画像/偏好/样本数/当前注入段与 token 数）、`rebuild`（从归档只读重算统计；
-  默认保留已有偏好，`reset_preferences: true` 用统计建议覆盖）、`set`（修改偏好旋钮）、`clear`（删除画像文件并清空内存画像）。
+  默认保留已有**手动**偏好（`origin=manual`），未手动设置过的偏好跟随新的统计建议；`reset_preferences: true` 用统计建议覆盖并回到 `origin=stats`）、`set`（修改偏好旋钮）、`clear`（删除画像文件并清空内存画像）。
 - **归档维护联动**：`memory_archive purge` 与 `reclassify_system_context` 改写了归档后，`refreshArchiveAfterMutation` 会顺带重算画像（失败只告警，不阻断清理）。
 - **清除**：`clear` 删除画像文件；`memory_forget delete` 删除记忆卡不影响风格画像（画像不含记忆卡内容）。
 - **导出/导入**：暂未包含 `styleProfile`（阶段二/三再定）；当前 `memory_export` 行为不变。
@@ -179,19 +178,19 @@
 
 ## 10. 评测方案
 
-1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test` + `tests/style-profile.test.mjs` 16 项，覆盖过滤规则、指标、偏好校验、渲染预算（≤240）、存储与 service 语义。
+1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test` + `tests/style-profile.test.mjs` 17 项，覆盖过滤规则、指标、偏好校验、渲染预算（≤240）、存储与 service 语义。
 2. **真实只读代理指标**（已实现）：用户 vs 助手在格式/长度/套话上的差距；可定期跑、观察趋势。
 3. **A/B 盲评**（待做）：
    - 取 20+ 组真实会话提示（脱敏后），同一提示分别用「关风格段 / 开风格段」生成回复；
    - 由用户或评审盲评：自然度（1–5）、八股感（1–5）、人格一致性（1–5）、信息准确性（是否受影响）；
    - 目标：自然度提升、八股感下降、人格一致性与准确性不显著下降。
-4. **回归门槛**（已接入）：`npm test`（含 style-profile 16 项、output-schema 28 项/12 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量 110 tokens（约 +9%，在 <10% 内）。
+4. **回归门槛**（已接入）：`npm test`（含 style-profile 17 项、output-schema 28 项/12 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量 93 tokens（约 +8%，在 <10% 内）。
 5. **验收建议**：A/B 盲评 ≥20 组且自然度显著提升、用户可在 1 步内关闭/清空；否则不默认启用。
 
 ## 11. 分阶段路线
 
 - **阶段 0（本次）**：设计草案 + 只读原型统计（✅ 2026-12-27）。
-- **阶段 1（MVP）**：✅ 已实现（2026-12-27，未发布）：配置 `styleProfile`（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 16 项、output-schema 28 项（12 工具）、原型脚本复用 lib；Token 基准不回归。待做：真机开/关验证与 A/B 盲评。
+- **阶段 1（MVP）**：✅ 已实现（2026-12-27，未发布）：配置 `styleProfile`（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 17 项、output-schema 28 项（12 工具）、原型脚本复用 lib；Token 基准不回归。待做：真机开/关验证与 A/B 盲评。
 - **阶段 2**：反馈闭环（`memory_feedback` 风格反馈）、按场景分层（聊天 vs 任务）、隐式信号、偏差校正。
 - **阶段 3**：认可示例 few-shot（用户确认、可删）、可选 LLM 提炼（默认关）。
 - **不做**：模型微调、声学/语音风格学习、模仿用户口癖、跨用户共享画像。
@@ -199,7 +198,7 @@
 ## 12. 风险与边界
 
 - **统计偏差**：任务型回答本来就需要列表/标题，直接按「少列表」约束会伤害技术场景 → 必须按场景分层，聊天优先、任务豁免/弱化。
-- **用户语料 ≠ 用户偏好**：因此阶段一就有手动旋钮与全局关闭；统计只给「建议」，不是命令。
+- **用户语料 ≠ 用户偏好**：因此阶段一就有手动旋钮与全局关闭；统计只给「建议」，不是命令。例如用户语气词少只说明其语料事实，不会自动把 `colloquial` 设为 `low`，以免把人格的表达压平。
 - **人格漂移**：只允许调表达层；称呼/自称/人格底色不得被风格段覆盖；A/B 盲评包含人格一致性维度。
 - **隐私**：即使只存聚合数字，样本数与特征也能反映习惯；必须本地、可清除、opt-in；few-shot 需用户确认。
 - **模型差异**：不同模型对肯定/否定风格指令的响应不同，风格段可能被忽略或过度执行；用短示例与正向表述缓解，并允许按模型关闭。
