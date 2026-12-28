@@ -287,9 +287,9 @@ archive-index.sqlite  可选 SQLite FTS5 归档索引（默认关闭，含原文
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
 
-## 开发中（未发布）
+## 版本更新（v0.9.0，2026-12-28）
 
-v0.8.0 之后的改动（2026-12-28）：
+这一版汇总 v0.8.0 之后的改动：新增记忆反馈与管理看板两个工具、表达风格阶段二/三先行、P1-2 归档按轮聚合与长消息分段、可选 SQLite FTS5 归档索引后端、隐私检测/脱敏与删除审计、embedding 缓存指纹与 HTTP 加固，以及合成评测进 CI。
 
 - **状态与画像自动刷新小修**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。
 - **表达风格阶段二：显式场景覆盖**：风格偏好新增 `sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效），`memory_style set scene_mode` 可切换。
@@ -302,6 +302,7 @@ v0.8.0 之后的改动（2026-12-28）：
 - **P2-1 可插拔 embedding 与升级**：缓存指纹（`model`/`provider`/HTTP endpoint/`maxChars` 变化失效；`queryPrefix` 不影响入库缓存）、旧缓存兼容（python 沿用、http 重建）、维度/空向量写入前整体校验、`HttpEmbedder` 分批 + 超时 + 鉴权 + 返回校验；新增 [docs/EMBEDDING.md](docs/EMBEDDING.md)（提供方、模型选择、升级/回滚、长文截断）。测试 `tests/vector-index.test.mjs` 9 项。
 - **P0-2 合成评测硬门限进 CI**：`node eval/dynamics-eval.mjs --strict` 接入 `npm test` 与 CI（仅合成 fixtures；本机真实快照只做本地诊断、不参与严格指标）；更多真实语料评测仍留本地（含隐私，不入仓）。
 - **P2-3 与 dsh-world 边界**：新增 [docs/DSH-WORLD.md](docs/DSH-WORLD.md)——不读写对方存储/不做自动互通/删除不跨系统；同时启用时的重复注入、工具重叠与隐私面风险，以及只选一个主记忆等建议。
+- **测试与 CI**：`npm test` 全绿（selfcheck 75、output-schema 32 项/14 个 `memory_*` 工具、style-profile 23、archive-rounds 4、archive-sqlite 5、privacy-audit 9、vector-index 9、checkup 17、card-gating 38、migration-backup 11、archive-fixes 7 等）、`eval/dynamics-eval.mjs --strict` PASSED、缓存审计与 Token 基准正常；CI 含 Node 22/24 矩阵、隐私闸与合成评测硬门限。
 
 ## 版本更新（v0.8.0，2026-12-28）
 

@@ -1,7 +1,7 @@
 # 可插拔 embedding 与升级（P2-1）
 
 > 状态：provider（本地 python / HTTP 端点）、模型与 `maxChars` 配置、**缓存指纹失效**、维度校验与 HTTP 分批/超时
-> 已实现（2026-12-28，v0.8.0 后未发布）；`tests/vector-index.test.mjs` 9 项。
+> 已实现（2026-12-28，v0.9.0 发布）；`tests/vector-index.test.mjs` 9 项。
 > 向量通道仍是可选增强，失败自动退回纯 BM25（默认关闭）。相关：[README](../README.md#语义向量通道可选v040-起)、[ROADMAP.md](ROADMAP.md) P2-1、[PRIVACY.md](PRIVACY.md) §2。
 
 ## 提供方
