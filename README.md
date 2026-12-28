@@ -248,7 +248,23 @@ extract:
 records.json   记忆卡
 state.json     连续性状态、计数器、归档水印
 archive.jsonl  原文归档（追加写）
+style-profile.json  表达风格画像（启用后才有）
+audit.jsonl    删除/导出审计（只含动作、时间、条数等元数据）
+vectors-*.bin  向量缓存（启用向量通道后，可从归档重建）
+archive-index.sqlite  可选 SQLite FTS5 归档索引（默认关闭，含原文副本）
 ```
+
+## 隐私与安全（P2-4）
+
+- **敏感信息检测**：`memory_checkup` 新增 `sensitive_data`（medium）问题——扫描有效卡里的手机号、邮箱、
+  身份证号、银行卡号、API 密钥、Bearer 令牌、私钥与疑似口令赋值；只报类型计数与卡片 id，不回显原值。
+- **导出脱敏**：`memory_export { redact: true }` 对导出副本做深度脱敏（`[已脱敏:<类型>]`），本机数据不变；
+  记忆卡检索/归档原文不会被自动改写。
+- **删除审计**：`audit.jsonl` append-only，记录 `memory.delete` / `archive.purge` / `archive.reclassify` /
+  `style.clear` / `import.replace` / `export` 等动作的时间、条数与范围，**不写正文、理由或密钥**；
+  `memory_dashboard` 会汇总审计条数与最近动作。
+- **静态加密尚未实现**：当前文件是本地明文（依赖系统权限与全盘加密）；迁移步骤（灵魂导出/导入、归档复制、
+  派生缓存重建、按作用域隔离）与完整边界见 [docs/PRIVACY.md](docs/PRIVACY.md)。
 
 ## 装到别人的陪伴 AI 上
 
@@ -267,13 +283,16 @@ archive.jsonl  原文归档（追加写）
 
 ## 开发中（未发布）
 
-v0.8.0 之后的三批改动（2026-12-28）：
+v0.8.0 之后的改动（2026-12-28）：
 
 - **状态与画像自动刷新小修**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。
 - **表达风格阶段二：显式场景覆盖**：风格偏好新增 `sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效），`memory_style set scene_mode` 可切换。
 - **表达风格阶段二：反馈闭环与场景分桶**：新增 `memory_feedback` 工具（风格与记忆卡反馈；风格反馈微调偏好并写入 `feedback` 历史，记忆卡反馈写 `extensions.feedback` 并轻调 `confidence`）；`scripts/style-eval.mjs` 新增闲聊/任务场景分桶；新增 [docs/STYLE-AB-EVAL.md](docs/STYLE-AB-EVAL.md) 盲评模板（实际打分待执行）。
 - **表达风格阶段三先行：few-shot 认可示例**：`memory_style` 新增 `add_example` / `remove_example`（≤3 条、每条 ≤80 字、可带来源备注，存 `style-profile.json` 的 `fewShots`），渲染时按预算追加「表达示例（用户认可）」，`rebuild` 保留；`clear` 一并清空。
 - **只读管理看板（P2-2 先行）**：新增 `memory_dashboard` 工具与只读 CLI `scripts/memory-dashboard.mjs`（`--data-dir <dir> [--style] [--vector] [--json]`），汇总卡片/预算、归档索引与向量、表达风格、反馈与体检；不写盘、不调用模型。当前测试：`tests/style-profile.test.mjs` 23 项、output-schema 32 项（14 个 `memory_*` 工具）、selfcheck 75 项。
+- **P1-2 归档按轮聚合 + 长消息分段**：长消息按换行/句末/字符切块（`maxEntryTokens` 600、`maxChunksPerEntry` 40），块级 BM25 + 条目级覆盖；同 `session+turn` 命中合并为一条交互轮（带 `round_id` / `turn`），向量 RRF 同样按轮合并；消息级 `entries`/`byId` 保持兼容。新增 `tests/archive-rounds.test.mjs` 4 项。
+- **P1-3 SQLite FTS5 归档索引后端（可选，默认关闭）**：`archiveIndex.sqlite.enabled: true` 时用 `node:sqlite` + FTS5 把块级倒排/chunk/条目 df 落到 `dataDir/archive-index.sqlite`；与内存版同一检索口径（共享 `lib/archive-search.js`），重启从 DB 载入、归档变化自动重建；`node:sqlite` 不可用时回退内存索引。真实归档只读对比 7 组线索与内存版逐字段一致。新增 `tests/archive-sqlite.test.mjs` 5 项。sqlite-vec 向量表暂未接入（向量仍用 `VectorIndex` + RRF）。
+- **P2-4 隐私与安全（先行）**：`lib/privacy.js`（手机号/邮箱/证件号/银行卡/API 密钥/Bearer/私钥/口令赋值检测与脱敏）+ `memory_checkup` 的 `sensitive_data` 隐私项 + `memory_export redact:true`；`lib/audit.js` 的 append-only `audit.jsonl` 接入删除/清理/覆盖/导出等动作（只写元数据），看板汇总审计；新增 [docs/PRIVACY.md](docs/PRIVACY.md)（数据清单、默认本地 embedding、静态加密边界与跨机迁移策略）。新增 `tests/privacy-audit.test.mjs` 9 项；静态加密尚未实现。
 
 ## 版本更新（v0.8.0，2026-12-28）
 

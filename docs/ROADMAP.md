@@ -81,8 +81,8 @@
 - 明确分工、避免重复；考虑数据互通或让用户二选一
 
 ### P2-4 隐私与安全
-- 默认本地 embedding；敏感信息检测与脱敏
-- 静态加密；删除审计；跨机迁移策略
+- ✅ **先行实现（2026-12-28，v0.8.0 后未发布）**：`lib/privacy.js` 敏感信息检测/脱敏（手机号、邮箱、18 位身份证号、Luhn 校验银行卡号、`sk-`/`ghp_`/`github_pat_`/`xox?`/`AKIA`/`AIza`/`glpat-`/JWT 等 API 密钥、Bearer 令牌、私钥块、疑似口令赋值；排除占位词）；`memory_checkup` 新增 `sensitive_data`（medium，仅报类型计数与卡片 id、不回显原值，`counts.privacy`）；`memory_export` 新增 `redact:true`（仅脱敏导出副本，本机数据不变，返回 `redaction`）；`lib/audit.js` 的 append-only `audit.jsonl`（白名单字段：at/action/count/mode/scope/target；不含正文/理由/密钥）接入 `memory.delete`、`archive.purge`、`archive.reclassify`、`style.clear`、`import.replace`、`export`；`memory_dashboard` 汇总审计条数与最近动作；新增 [PRIVACY.md](PRIVACY.md)（数据清单、默认本地 embedding、删除边界、静态加密边界与跨机迁移策略）；真实库只读聚合：7 张卡 0 命中、归档 5,730 条约 6 条命中（仅计数，未自动改写）；`tests/privacy-audit.test.mjs` 9 项；默认本地 embedding 已在配置默认（python 侧车，`provider: http` 需显式选择）。
+- ⏳ 尚未做：**静态加密**（当前为本地明文，依赖系统权限/全盘加密；AES-256-GCM、密钥轮换与损坏恢复未实现）；归档原文的按需自动脱敏；`retention`/自动清理策略；敏感信息模式的可配置扩展。
 
 
 ---

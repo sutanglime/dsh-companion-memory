@@ -18,6 +18,7 @@ companion-memory/
 archive.jsonl
 archive-index.sqlite
 archive-index.sqlite-*
+audit.jsonl
 records.json
 state.json
 *.tmp
