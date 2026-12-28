@@ -21,11 +21,9 @@
 - 验收：`records.json` 出现真实卡片；`memory_recall` 的 cards 通道有产出；评测 items 命中不下降
 
 ### P0-2 评测集扩容 + 回归进 CI
-现状：只有 16+16 手工题、6 条反例（其中 `hello world` 那条不干净），评测没有进 CI。
-- 扩到 ≥60 条：真实线索 + 未改写口语线索 + 难负例（同名不同事 / 时间错位 / 泛词）
-- 指标：accepted、hit@3、误收、tokens、时延；写入 `eval/` 并加 CI 门限
-- 固定随机种子 + 快照版本；用例与快照仍然排除在版本库外（含隐私）
-- 验收：CI 里能看到评测结果与回归告警
+- ✅ **合成评测硬门限进 CI（2026-12-28，v0.8.0 后未发布）**：`eval/dynamics-eval.mjs --strict` 接入 `npm test` 与 CI（合成 fixtures：4 状态更新 + 2 经验迁移 + 记忆卡 supersede/迁移/自动提炼冲突；阈值见 `STRICT_THRESHOLDS`）；本机真实快照仅做本地只读诊断，不参与严格指标；`eval/README.md` 说明用例/快照含隐私不入仓。
+- ✅ 本地真实语料评测已有：34 关键词 + 34 改写 + 14 反例（`eval/cases.json` 等，含隐私不入仓）、向量评测 `eval/VECTOR-RESULTS.md`、Dynamics/Generalization `eval/DYNAMICS-RESULTS.md`。
+- ⏳ 尚未做：≥60 条真实线索的**脱敏**版本进仓库并加硬门限（需要用户参与复核/脱敏）；固定随机种子与快照版本号；CI 结果页面输出评测摘要（目前仅退出码/日志）。
 
 ### P0-3 向量通道落地与观测
 - DSH 重启后确认本地 `archiveIndex.vector.enabled` 生效；记录降级原因（Python 缺失 / 模型缺失 / 超时）
@@ -65,9 +63,8 @@
 ## P2 —— 中期（体验与生态）
 
 ### P2-1 可插拔 embedding 与升级
-- 模型选择：bge-small-zh → bge-base-zh / bge-large-zh / Qwen3-Embedding-0.6B / HTTP 端点
-- embedding 版本化与重算策略；模型切换时的缓存失效
-- 多语言/长文支持评估
+- ✅ **先行实现（2026-12-28，v0.8.0 后未发布）**：`lib/embedder.js` 已有 python（本地 fastembed）/ http（OpenAI 兼容）两类提供方；本次补强 `HttpEmbedder` 按 `batchSize` 分批、Abort 超时、鉴权头、返回数量/空向量校验与错误片段；`lib/vector-index.js` 增加缓存指纹（model/provider/http endpoint/maxChars 变化失效；queryPrefix 不影响入库缓存；旧无指纹缓存 python 沿用、http 重建）、维度/空向量写入前整体校验、queryVector 维度校验；`tests/vector-index.test.mjs` 9 项；新增 [EMBEDDING.md](EMBEDDING.md)（提供方、模型选择、升级/回滚、长文截断）。
+- ⏳ 尚未做：bge-base/large / Qwen3-Embedding 等模型的横向基准与多语言/长文评测（本地真实语料评测仍按 `eval/vector-eval.mjs` 手动跑，不把隐私数据放进仓库）；embedding 版本号随模型 revision 变化的自动探测（当前按 model/provider/endpoint/maxChars 指纹）。
 
 ### P2-2 召回反馈闭环 + 管理界面
 - ✅ 记忆体检 `memory_checkup`（2026-12-25，先行）：只读检查重复 `fact_key` / 近重复摘要 / 悬空 links / 缺出处 / 时间线 / 分值类型 / 快照预算，输出问题与建议；不修改记忆。
@@ -77,8 +74,9 @@
 - ✅ 表达风格适配（语感记忆）阶段一 MVP（2026-12-27，v0.8.0 发布）：设计 + 只读原型 + 实现见 [STYLE-PROFILE.md](STYLE-PROFILE.md)。`lib/style-profile.js`（统计/偏好/渲染/存储/service）、配置 `styleProfile`（默认关闭，唯一开关）、独立注入段 `companion-memory: style-profile`（`CONTEXT_ORDER + 2`，独立 240-token 预算）、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 18 项 + output-schema 28 项。真实库只读画像：用户 464 / 助手 1844，套话密度同为 0.2/千字，差距集中在加粗 40.3% vs 1.5%、标题 13.7% vs 0%、列表行 19.6% vs 4.7%、P90 1324 vs 376 字；当前建议画像段 93 tokens（未加场景规则前；首版 110；已修掉「自动建议 colloquial=low」并修正 rebuild 仅保留手动偏好）。阶段二先行：场景规则已加（闲聊沿用偏好，技术/任务允许列表、小标题、加粗；模型自判；真实库段长 93 → 147 tokens）；反馈闭环与阶段三（few-shot）待做。
 
 ### P2-3 与 dsh-world 的边界与协同
+- ✅ **边界文档（2026-12-28，v0.8.0 后未发布）**：新增 [DSH-WORLD.md](DSH-WORLD.md)：两套记忆系统的存储/工具/注入隔离（本插件不读写 dsh-world 存储、删除不跨系统、不做自动互通）；同时启用的重复注入/工具重叠/隐私面风险与「只选一个主记忆」建议；手动导出 soul / 复制 archive 的互通边界与未做的适配器。
+- ⏳ 尚未做：与 dsh-world 的显式适配器、格式互操作/自动去重、同时启用时的 token/延迟实测（需先确认对方公开格式与权限模型）。
 - dsh-world 有自己的一套记忆（archive.sqlite / memory_find / 跨会话记忆）
-- 明确分工、避免重复；考虑数据互通或让用户二选一
 
 ### P2-4 隐私与安全
 - ✅ **先行实现（2026-12-28，v0.8.0 后未发布）**：`lib/privacy.js` 敏感信息检测/脱敏（手机号、邮箱、18 位身份证号、Luhn 校验银行卡号、`sk-`/`ghp_`/`github_pat_`/`xox?`/`AKIA`/`AIza`/`glpat-`/JWT 等 API 密钥、Bearer 令牌、私钥块、疑似口令赋值；排除占位词）；`memory_checkup` 新增 `sensitive_data`（medium，仅报类型计数与卡片 id、不回显原值，`counts.privacy`）；`memory_export` 新增 `redact:true`（仅脱敏导出副本，本机数据不变，返回 `redaction`）；`lib/audit.js` 的 append-only `audit.jsonl`（白名单字段：at/action/count/mode/scope/target；不含正文/理由/密钥）接入 `memory.delete`、`archive.purge`、`archive.reclassify`、`style.clear`、`import.replace`、`export`；`memory_dashboard` 汇总审计条数与最近动作；新增 [PRIVACY.md](PRIVACY.md)（数据清单、默认本地 embedding、删除边界、静态加密边界与跨机迁移策略）；真实库只读聚合：7 张卡 0 命中、归档 5,730 条约 6 条命中（仅计数，未自动改写）；`tests/privacy-audit.test.mjs` 9 项；默认本地 embedding 已在配置默认（python 侧车，`provider: http` 需显式选择）。
@@ -223,3 +221,6 @@
 - ✅ **P1-2 归档按轮聚合 + 长消息分段（2026-12-28，v0.8.0 后未发布）**：`ArchiveIndex` 内部按消息切块（`maxEntryTokens` 600 / `maxChunksPerEntry` 40；换行、句末、字符硬切），BM25 块级 tf + 条目级 df/覆盖率（单块条目与旧公式一致）；同 `session+turn` 命中在 BM25、candidates 与向量 RRF 中按轮合并（item 带 `round_id` / `turn`）；摘录取命中块附近；消息级 `entries`/`byId`、向量同步、自动提炼、会话摘要保持兼容；新增 `tests/archive-rounds.test.mjs` 4 项；真实归档只读：2,500 消息 / 2,763 块 / 374 轮，建索引约 283ms，查询 <1ms；`dynamics-eval --strict` 通过。
 - ✅ **P2-2 先行：只读管理看板（2026-12-28，v0.8.0 后未发布）**：新增 `lib/dashboard.js` + `memory_dashboard` 工具（一次汇总卡片/分层/预算、归档索引/向量、表达风格画像、反馈统计、体检与文字摘要；只读、不调模型）+ `scripts/memory-dashboard.mjs` 只读 CLI（`--style --vector --json`）；`tests/output-schema.test.mjs` 32 项（14 个 `memory_*` 工具）；真实库只读：7 卡、5,678 条归档、2,505 消息/2,768 块/374 轮、向量 2,312、风格段 147 tokens、healthy。
 - ✅ **P1-3 先行：SQLite FTS5 归档索引后端（2026-12-28，v0.8.0 后未发布；可选，默认关闭）**：`lib/archive-index-sqlite.js` + `lib/archive-search.js` 共享检索算法；`archiveIndex.sqlite.enabled` 开启后块级倒排/chunk/df 落 `dataDir/archive-index.sqlite`，消息级 entries/byId 保持内存兼容；`index.js` 按配置动态 import（不可用回退内存）并在清理时关闭 DB；真实归档只读对比内存版 7 组线索逐字段一致（2,522 消息 / 2,824 块 / 375 轮），重启载入 17ms、首次构建 692ms、DB ≈15MB；`.gitignore` 与 CI 隐私闸加入 `archive-index.sqlite`；`tests/archive-sqlite.test.mjs` 5 项；README/ROADMAP 与配置示例同步；sqlite-vec 向量表未接入（向量仍用 VectorIndex + RRF）。
+- ✅ **P2-1 可插拔 embedding 与升级（2026-12-28，v0.8.0 后未发布）**：`lib/embedder.js` HttpEmbedder 分批/超时/鉴权/数量与空向量校验；`lib/vector-index.js` 缓存指纹（model/provider/endpoint/maxChars 失效，queryPrefix 不影响）、无指纹旧缓存兼容（python 沿用 / http 重建）、sync/queryVector 维度与空向量校验；`tests/vector-index.test.mjs` 9 项并接入 npm test/CI；新增 `docs/EMBEDDING.md`；未做更大模型横向基准与多语言长文评测。
+- ✅ **P0-2 合成评测硬门限进 CI（2026-12-28，v0.8.0 后未发布）**：`eval/dynamics-eval.mjs --strict` 接入 npm test 与 CI（合成 fixtures；真实快照仅本地诊断）；真实语料脱敏评测与更大规模回归仍待用户参与。
+- ✅ **P2-3 与 dsh-world 边界文档（2026-12-28，v0.8.0 后未发布）**：新增 `docs/DSH-WORLD.md`（隔离、风险、分工建议、互通边界；不做自动互通/适配器）。

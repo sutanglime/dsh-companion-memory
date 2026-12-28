@@ -6,6 +6,9 @@
 - `vector-eval.mjs`：v0.4.0 实现链路（ArchiveIndex + VectorIndex + Python sidecar）评测。
 - `dynamics-eval.mjs`：Dynamics / Generalization 合成评测（状态更新 + 跨会话迁移 + 记忆卡 supersede + 自动提炼冲突），
   结果见 `DYNAMICS-RESULTS.md`；`node eval/dynamics-eval.mjs --strict` 是 P1-1 的回归门禁（P1-1 修复后已通过）。
+- **CI 门限**：`npm test` 与 GitHub Actions 会运行 `node eval/dynamics-eval.mjs --strict`，只依赖仓库内的合成
+  `dynamics-fixtures.json` / `dynamics-cases.json`；本机真实快照（`eval-snapshot-*.jsonl`，不入仓）只做本地只读诊断，
+  不参与严格指标。
 
 ## 说明
 

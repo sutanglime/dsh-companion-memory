@@ -202,17 +202,23 @@ archiveIndex:
     model: BAAI/bge-small-zh-v1.5
     python: 'C:\path\to\python.exe'   # 装了 fastembed 的 Python
     cacheDir: 'C:\path\to\fastembed_cache'   # 可选
+    endpoint: ''                # provider=http 时的 OpenAI 兼容 /embeddings
+    apiKeyEnv: ''               # provider=http 时从该环境变量读密钥（不写进配置）
     minCosine: 0.56
     rrfK: 60
 ```
 
 - 本地提供方：`pip install fastembed onnxruntime`，插件会常驻拉起 `scripts/embed_worker.py`；
   模型首次会下载（可设 `env: { HF_ENDPOINT: 'https://hf-mirror.com' }`）。
-- 向量缓存落 `dataDir/vectors-<model>.bin`（派生数据，删掉会自动重建；只给新条目算增量）。
+- HTTP 提供方：OpenAI 兼容 `POST { model, input }`，按 `batchSize` 分批、带超时；返回数量/空向量/维度不符都会报错并退回 BM25。
+- 向量缓存落 `dataDir/vectors-<model>.bin`（派生数据，删掉会自动重建；只给新条目算增量）；
+  缓存带 **指纹**：`model` / `provider` / HTTP `endpoint` / `maxChars` 任一变化都会失效重建，`queryPrefix` / `apiKey` 不影响。
+  旧缓存（无指纹）默认 `python` 可沿用，HTTP 会重建详见 [docs/EMBEDDING.md](docs/EMBEDDING.md)。
 - **失败即降级**：没配置、Python 没装、模型下载失败，都退回纯 BM25，不影响其他功能。
 - 实测（i7-14700HX / CPU / 1824 条）：全量 15s、单条查询 1.7ms、内存 ~300MB、512 维。
 - 评测（`eval/VECTOR-RESULTS.md`）：关键词题 top3 15/16、改写题 top3 11/16、反例 1/6 误收；
   补同义召回，但不替代 BM25。
+- 与 dsh-world 的边界（不自动互通、同时启用的建议）见 [docs/DSH-WORLD.md](docs/DSH-WORLD.md)。
 
 ## 自动记忆卡提炼（v0.5.0 起）
 
@@ -293,6 +299,9 @@ v0.8.0 之后的改动（2026-12-28）：
 - **P1-2 归档按轮聚合 + 长消息分段**：长消息按换行/句末/字符切块（`maxEntryTokens` 600、`maxChunksPerEntry` 40），块级 BM25 + 条目级覆盖；同 `session+turn` 命中合并为一条交互轮（带 `round_id` / `turn`），向量 RRF 同样按轮合并；消息级 `entries`/`byId` 保持兼容。新增 `tests/archive-rounds.test.mjs` 4 项。
 - **P1-3 SQLite FTS5 归档索引后端（可选，默认关闭）**：`archiveIndex.sqlite.enabled: true` 时用 `node:sqlite` + FTS5 把块级倒排/chunk/条目 df 落到 `dataDir/archive-index.sqlite`；与内存版同一检索口径（共享 `lib/archive-search.js`），重启从 DB 载入、归档变化自动重建；`node:sqlite` 不可用时回退内存索引。真实归档只读对比 7 组线索与内存版逐字段一致。新增 `tests/archive-sqlite.test.mjs` 5 项。sqlite-vec 向量表暂未接入（向量仍用 `VectorIndex` + RRF）。
 - **P2-4 隐私与安全（先行）**：`lib/privacy.js`（手机号/邮箱/证件号/银行卡/API 密钥/Bearer/私钥/口令赋值检测与脱敏）+ `memory_checkup` 的 `sensitive_data` 隐私项 + `memory_export redact:true`；`lib/audit.js` 的 append-only `audit.jsonl` 接入删除/清理/覆盖/导出等动作（只写元数据），看板汇总审计；新增 [docs/PRIVACY.md](docs/PRIVACY.md)（数据清单、默认本地 embedding、静态加密边界与跨机迁移策略）。新增 `tests/privacy-audit.test.mjs` 9 项；静态加密尚未实现。
+- **P2-1 可插拔 embedding 与升级**：缓存指纹（`model`/`provider`/HTTP endpoint/`maxChars` 变化失效；`queryPrefix` 不影响入库缓存）、旧缓存兼容（python 沿用、http 重建）、维度/空向量写入前整体校验、`HttpEmbedder` 分批 + 超时 + 鉴权 + 返回校验；新增 [docs/EMBEDDING.md](docs/EMBEDDING.md)（提供方、模型选择、升级/回滚、长文截断）。测试 `tests/vector-index.test.mjs` 9 项。
+- **P0-2 合成评测硬门限进 CI**：`node eval/dynamics-eval.mjs --strict` 接入 `npm test` 与 CI（仅合成 fixtures；本机真实快照只做本地诊断、不参与严格指标）；更多真实语料评测仍留本地（含隐私，不入仓）。
+- **P2-3 与 dsh-world 边界**：新增 [docs/DSH-WORLD.md](docs/DSH-WORLD.md)——不读写对方存储/不做自动互通/删除不跨系统；同时启用时的重复注入、工具重叠与隐私面风险，以及只选一个主记忆等建议。
 
 ## 版本更新（v0.8.0，2026-12-28）
 
