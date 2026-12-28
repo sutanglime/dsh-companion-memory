@@ -127,6 +127,9 @@
   （`ok` / `too_official` / `too_long` / `too_many_lists` / `too_many_emoji`），`note` 可选；
   记忆卡反馈记入 `extensions.feedback` 并轻调 `confidence`（`ok` +0.05 / `wrong` −0.1），
   风格反馈记入 `style-profile.json` 的 `feedback` 并微调对应偏好（一步）。
+- `memory_dashboard` — 只读记忆管理看板：一次返回卡片/分层/预算、归档索引与向量、表达风格画像与偏好、
+  反馈统计、体检结论与一句话摘要；不修改数据、不调用模型。也可用
+  `node scripts/memory-dashboard.mjs --data-dir <dataDir> --style --vector` 在命令行只读查看。
 
 删除与更正会**立即**让已授权的召回副本失效，不需要等 30 分钟许可到期。
 
@@ -246,7 +249,8 @@ v0.8.0 之后的三批改动（2026-12-28）：
 - **状态与画像自动刷新小修**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。
 - **表达风格阶段二：显式场景覆盖**：风格偏好新增 `sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效），`memory_style set scene_mode` 可切换。
 - **表达风格阶段二：反馈闭环与场景分桶**：新增 `memory_feedback` 工具（风格与记忆卡反馈；风格反馈微调偏好并写入 `feedback` 历史，记忆卡反馈写 `extensions.feedback` 并轻调 `confidence`）；`scripts/style-eval.mjs` 新增闲聊/任务场景分桶；新增 [docs/STYLE-AB-EVAL.md](docs/STYLE-AB-EVAL.md) 盲评模板（实际打分待执行）。
-- **表达风格阶段三先行：few-shot 认可示例**：`memory_style` 新增 `add_example` / `remove_example`（≤3 条、每条 ≤80 字、可带来源备注，存 `style-profile.json` 的 `fewShots`），渲染时按预算追加「表达示例（用户认可）」，`rebuild` 保留；`clear` 一并清空。当前测试：`tests/style-profile.test.mjs` 23 项、output-schema 31 项（13 个 `memory_*` 工具）、selfcheck 75 项。
+- **表达风格阶段三先行：few-shot 认可示例**：`memory_style` 新增 `add_example` / `remove_example`（≤3 条、每条 ≤80 字、可带来源备注，存 `style-profile.json` 的 `fewShots`），渲染时按预算追加「表达示例（用户认可）」，`rebuild` 保留；`clear` 一并清空。
+- **只读管理看板（P2-2 先行）**：新增 `memory_dashboard` 工具与只读 CLI `scripts/memory-dashboard.mjs`（`--data-dir <dir> [--style] [--vector] [--json]`），汇总卡片/预算、归档索引与向量、表达风格、反馈与体检；不写盘、不调用模型。当前测试：`tests/style-profile.test.mjs` 23 项、output-schema 32 项（14 个 `memory_*` 工具）、selfcheck 75 项。
 
 ## 版本更新（v0.8.0，2026-12-28）
 

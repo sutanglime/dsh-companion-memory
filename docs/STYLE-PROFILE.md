@@ -189,7 +189,7 @@
    - 由用户或评审盲评：自然度（1–5）、八股感（1–5）、人格一致性（1–5）、信息准确性（是否受影响）；
    - 目标：自然度提升、八股感下降、人格一致性与准确性不显著下降。
    - 模板、提示覆盖与 CSV 打分表：[STYLE-AB-EVAL.md](STYLE-AB-EVAL.md)；自动场景分桶（闲聊/任务）已加入 `scripts/style-eval.mjs`。
-4. **回归门槛**（已接入）：`npm test`（含 style-profile 23 项、output-schema 31 项/13 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量：阶段一 93 tokens（约 +8%）；加入场景规则后 147 tokens（约 +12%，超过原建议的 <10% 但远低于 240 上限——后续可精简场景规则措辞或按场景注入）。
+4. **回归门槛**（已接入）：`npm test`（含 style-profile 23 项、output-schema 32 项/14 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量：阶段一 93 tokens（约 +8%）；加入场景规则后 147 tokens（约 +12%，超过原建议的 <10% 但远低于 240 上限——后续可精简场景规则措辞或按场景注入）。
 5. **验收建议**：A/B 盲评 ≥20 组且自然度显著提升、用户可在 1 步内关闭/清空；否则不默认启用。
 
 ### 阶段一首次开启后实测（2026-12-27，本机只读）

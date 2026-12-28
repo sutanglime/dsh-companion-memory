@@ -42,6 +42,7 @@ const EXPECTED_TOOLS = [
   'memory_recap',
   'memory_style',
   'memory_feedback',
+  'memory_dashboard',
 ]
 
 let passed = 0
@@ -403,7 +404,7 @@ await test('无损 JSON 校验能识别隐藏的 undefined / NaN', () => {
   assert.deepEqual(cleanErrors, [])
 })
 
-await test('全部 13 个 memory_* 工具注册，output.schema 关键类型声明不被放宽', async () => {
+await test('全部 14 个 memory_* 工具注册，output.schema 关键类型声明不被放宽', async () => {
   await withHarness({}, async (harness) => {
     assert.deepEqual([...harness.tools.keys()].sort(), [...EXPECTED_TOOLS].sort())
     for (const [name, definition] of harness.tools) {
@@ -1160,6 +1161,32 @@ await test('memory_style：add_example / remove_example 认可示例输出符合
     const missing = await call(harness, 'memory_style', { action: 'remove_example', example_id: 'nope' }, 'memory_style(remove_example 不存在)')
     assert.equal(missing.ok, false)
     assert.equal(missing.error.code, 'not_found')
+  })
+})
+
+await test('memory_dashboard：只读看板返回卡片/归档/风格/体检与摘要，符合 schema', async () => {
+  await withHarness({ config: { styleProfile: { enabled: true, minSamples: 0 } } }, async (harness) => {
+    await call(
+      harness,
+      'memory_remember',
+      { summary: '看板测试卡', source_excerpt: '老大：记一下。', confidence: 0.8, importance: 0.6 },
+      'dashboard 前置 remember',
+    )
+    const dash = await call(harness, 'memory_dashboard', {}, 'memory_dashboard')
+    assert.equal(dash.ok, true)
+    assert.equal(typeof dash.generatedAt, 'string')
+    assert.equal(dash.cards.valid, 1)
+    assert.equal(dash.cards.top.length, 1)
+    assert.equal(dash.cards.top[0].summary, '看板测试卡')
+    assert.equal(dash.cards.scores.confidence.present, 1)
+    assert.equal(typeof dash.archive, 'object')
+    assert.equal(typeof dash.style, 'object')
+    assert.equal(dash.style.enabled, true)
+    assert.equal(typeof dash.health, 'object')
+    assert.equal(dash.health.healthy, true)
+    assert.ok(dash.summary.includes('记忆看板'))
+    assert.ok(dash.summary.includes('卡片：有效 1'))
+    assert.equal(JSON.stringify(dash).includes('undefined'), false, '看板输出必须是无损 JSON')
   })
 })
 
