@@ -120,7 +120,8 @@
   `mark_seen`）；只读记忆卡摘要，不输出原文归档。
 - `memory_style` — 表达风格适配（语感记忆，**opt-in，默认关闭**）：`show` 查看画像与偏好、`rebuild` 从归档只读重算统计
   （默认保留手动偏好，`reset_preferences: true` 用统计建议覆盖）、`set` 修改偏好旋钮（回复长度 / 列表 / 标题 / 加粗 /
-  emoji / 口语度 / 禁用说法 / 备注）、`clear` 清空画像。只调表达方式，不改人格与记忆内容；
+  emoji / 口语度 / 场景模式 / 禁用说法 / 备注）、`add_example` 添加用户认可的回复示例（≤3 条、每条 ≤80 字）、
+  `remove_example` 按 `example_id` 删除、`clear` 清空画像。只调表达方式，不改人格与记忆内容；
   需配置 `styleProfile.enabled: true` 才注入（独立 240-token 预算，见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)）。
 - `memory_feedback` — 记录用户反馈：`target` 传记忆卡 id（`verdict`: `ok` / `wrong` / `forgot`）或 `"style"`
   （`ok` / `too_official` / `too_long` / `too_many_lists` / `too_many_emoji`），`note` 可选；
@@ -242,7 +243,8 @@ v0.8.0 之后的三批改动（2026-12-28）：
 
 - **状态与画像自动刷新小修**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。
 - **表达风格阶段二：显式场景覆盖**：风格偏好新增 `sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效），`memory_style set scene_mode` 可切换。
-- **表达风格阶段二：反馈闭环与场景分桶**：新增 `memory_feedback` 工具（风格与记忆卡反馈；风格反馈微调偏好并写入 `feedback` 历史，记忆卡反馈写 `extensions.feedback` 并轻调 `confidence`）；`scripts/style-eval.mjs` 新增闲聊/任务场景分桶；新增 [docs/STYLE-AB-EVAL.md](docs/STYLE-AB-EVAL.md) 盲评模板（实际打分待执行）。当前测试：`tests/style-profile.test.mjs` 22 项、output-schema 30 项（13 个 `memory_*` 工具）、selfcheck 75 项。
+- **表达风格阶段二：反馈闭环与场景分桶**：新增 `memory_feedback` 工具（风格与记忆卡反馈；风格反馈微调偏好并写入 `feedback` 历史，记忆卡反馈写 `extensions.feedback` 并轻调 `confidence`）；`scripts/style-eval.mjs` 新增闲聊/任务场景分桶；新增 [docs/STYLE-AB-EVAL.md](docs/STYLE-AB-EVAL.md) 盲评模板（实际打分待执行）。
+- **表达风格阶段三先行：few-shot 认可示例**：`memory_style` 新增 `add_example` / `remove_example`（≤3 条、每条 ≤80 字、可带来源备注，存 `style-profile.json` 的 `fewShots`），渲染时按预算追加「表达示例（用户认可）」，`rebuild` 保留；`clear` 一并清空。当前测试：`tests/style-profile.test.mjs` 23 项、output-schema 31 项（13 个 `memory_*` 工具）、selfcheck 75 项。
 
 ## 版本更新（v0.8.0，2026-12-28）
 

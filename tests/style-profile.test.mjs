@@ -573,6 +573,45 @@ await test('service.feedback：记录反馈、微调偏好、持久化；rebuild
   })
 })
 
+await test('service.addExample / removeExample：最多 3 条、≤80 字、渲染进风格段、持久化；rebuild 保留', async () => {
+  await withTempDir(async (dir) => {
+    const archivePath = path.join(dir, 'archive.jsonl')
+    await writeFile(archivePath, syntheticArchiveText(), 'utf8')
+    const service = createStyleProfileService({ dataDir: dir, archivePath, config: { enabled: true, minSamples: 2, maxTokens: 240 } })
+    await service.load()
+    await service.rebuild()
+    const added = await service.addExample('先给结论，细节按需展开，这样就挺好', '用户说「对，就这样」')
+    assert.equal(added.ok, true)
+    assert.equal(typeof added.example.id, 'string')
+    assert.equal(added.profile.fewShots.length, 1)
+    assert.equal(added.profile.fewShots[0].source, '用户说「对，就这样」')
+    assert.ok(added.section.includes('表达示例（用户认可）'))
+    assert.ok(added.section.includes('这样就挺好'))
+    assert.ok(added.sectionTokens <= 240)
+
+    const long = await service.addExample('这'.repeat(120))
+    assert.equal(long.example.text.length, 80, '超过 80 字应截断')
+    await service.addExample('第三条示例')
+    await assert.rejects(() => service.addExample('第四条'), (error) => error.code === 'too_many_examples')
+    await assert.rejects(() => service.addExample('   '), (error) => error.code === 'invalid_example')
+
+    const reloaded = await loadStyleProfile(dir)
+    assert.equal(reloaded.fewShots.length, 3)
+    assert.equal(reloaded.fewShots[1].text.length, 80)
+
+    const removed = await service.removeExample(added.example.id)
+    assert.equal(removed.ok, true)
+    assert.equal(removed.exampleRemoved, true)
+    assert.equal(removed.profile.fewShots.length, 2)
+    await assert.rejects(() => service.removeExample('nope'), (error) => error.code === 'not_found')
+
+    const rebuilt = await service.rebuild()
+    assert.equal(rebuilt.profile.fewShots.length, 2, 'rebuild 保留认可示例')
+    assert.ok(rebuilt.section.includes('表达示例（用户认可）'))
+    assert.ok(rebuilt.sectionTokens <= 240)
+  })
+})
+
 console.log('')
 console.log(`style-profile 测试结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) {

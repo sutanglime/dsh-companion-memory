@@ -1131,6 +1131,38 @@ await test('memory_feedback：风格反馈微调偏好、记忆卡反馈更新 c
   })
 })
 
+await test('memory_style：add_example / remove_example 认可示例输出符合 schema', async () => {
+  await withHarness({ config: { styleProfile: { enabled: true, minSamples: 2 } } }, async (harness) => {
+    const added = await call(
+      harness,
+      'memory_style',
+      { action: 'add_example', text: '先给结论，细节按需展开', source: '用户说「对，就这样」' },
+      'memory_style(add_example)',
+    )
+    assert.equal(added.ok, true)
+    assert.equal(typeof added.example.id, 'string')
+    assert.equal(added.example.text, '先给结论，细节按需展开')
+    assert.equal(added.profile.fewShots.length, 1)
+    const second = await call(harness, 'memory_style', { action: 'add_example', text: '示例二' }, 'memory_style(add_example 2)')
+    assert.equal(second.profile.fewShots.length, 2)
+    const third = await call(harness, 'memory_style', { action: 'add_example', text: '示例三' }, 'memory_style(add_example 3)')
+    assert.equal(third.profile.fewShots.length, 3)
+    const fourth = await call(harness, 'memory_style', { action: 'add_example', text: '示例四' }, 'memory_style(add_example 4)')
+    assert.equal(fourth.ok, false)
+    assert.equal(fourth.error.code, 'too_many_examples')
+    const empty = await call(harness, 'memory_style', { action: 'add_example', text: '   ' }, 'memory_style(add_example 空文本)')
+    assert.equal(empty.ok, false)
+    assert.equal(empty.error.code, 'invalid_example')
+    const removed = await call(harness, 'memory_style', { action: 'remove_example', example_id: added.example.id }, 'memory_style(remove_example)')
+    assert.equal(removed.ok, true)
+    assert.equal(removed.exampleRemoved, true)
+    assert.equal(removed.profile.fewShots.length, 2)
+    const missing = await call(harness, 'memory_style', { action: 'remove_example', example_id: 'nope' }, 'memory_style(remove_example 不存在)')
+    assert.equal(missing.ok, false)
+    assert.equal(missing.error.code, 'not_found')
+  })
+})
+
 await test('memory_extract：extract 未接入的错误路径符合 schema', async () => {
   await withHarness({}, async (harness) => {
     const result = await call(harness, 'memory_extract', { force: true }, 'memory_extract(extract_unavailable)')
