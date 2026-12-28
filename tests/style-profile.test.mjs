@@ -199,6 +199,7 @@ await test('mergePreferences：非法枚举与未知键被忽略，bannedPhrases
     bold: 'allow',
     emoji: 'low',
     colloquial: 'medium',
+    sceneMode: 'auto',
     bannedPhrases: [],
     notes: '',
   })
@@ -294,6 +295,27 @@ await test('场景规则：有格式约束时出现，偏好全 allow 时不出�
   const withoutRule = renderStyleSection(allowed, { enabled: true, minSamples: 10 })
   assert.equal(withoutRule.text.includes('场景规则'), false, '偏好已全部允许格式时不需要场景例外')
   assert.ok(withoutRule.tokens <= 240)
+})
+
+await test('显式场景覆盖：chat 强制闲聊少格式，task 放宽格式约束（其余偏好仍生效）', async () => {
+  const samples = { userMessages: 10, assistantMessages: 10 }
+  const chat = renderStyleSection(
+    { samples, preferences: normalizePreferences({ lists: 'avoid', headings: 'avoid', bold: 'avoid', sceneMode: 'chat' }) },
+    { enabled: true, minSamples: 10 },
+  )
+  assert.ok(chat.text.includes('当前按闲聊场景'))
+  assert.ok(chat.text.includes('少用列表'))
+  assert.ok(!chat.text.includes('技术/任务型内容'), 'chat 模式不提供技术场景的格式例外')
+
+  const task = renderStyleSection(
+    { samples, preferences: normalizePreferences({ lists: 'avoid', headings: 'avoid', bold: 'avoid', emoji: 'low', sceneMode: 'task' }) },
+    { enabled: true, minSamples: 10 },
+  )
+  assert.ok(task.text.includes('当前按技术/任务场景'))
+  assert.ok(!task.text.includes('少用列表'), 'task 模式放宽列表约束')
+  assert.ok(!task.text.includes('少用加粗'), 'task 模式放宽加粗约束')
+  assert.ok(task.text.includes('少用或不用 emoji'), '非格式偏好仍然生效')
+  assert.ok(task.tokens <= 240)
 })
 
 await test('shouldRefreshStyleProfile：启用+已有画像，条数到阈值或画像过期才重算', async () => {

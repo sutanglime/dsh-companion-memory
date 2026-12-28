@@ -119,16 +119,17 @@
     "bold": "avoid",
     "emoji": "low",
     "colloquial": "medium",
+    "sceneMode": "auto",
     "bannedPhrases": [],
     "notes": ""
   },
-  "suggested": { "replyLength": "auto", "lists": "avoid", "headings": "avoid", "bold": "avoid", "emoji": "low", "colloquial": "medium", "bannedPhrases": [], "notes": "" },
+  "suggested": { "replyLength": "auto", "lists": "avoid", "headings": "avoid", "bold": "avoid", "emoji": "low", "colloquial": "medium", "sceneMode": "auto", "bannedPhrases": [], "notes": "" },
   "fewShots": [],
   "origin": "stats"
 }
 ```
 
-- `preferences` 是用户可见/可改的旋钮；`features` / `gap` / `eightLeg` / `suggested` 是只读统计，`rebuild` 会覆盖。
+- `preferences` 是用户可见/可改的旋钮；`features` / `gap` / `eightLeg` / `suggested` 是只读统计，`rebuild` 会覆盖。其中 `sceneMode` 取 `auto`（默认，模型自判）/ `chat`（强制闲聊少格式）/ `task`（强制技术/任务允许列表、小标题、加粗），可手动覆盖场景。
 - `enabled` 不存文件：**唯一开关是插件配置 `styleProfile.enabled`**（默认 `false`）；`minSamples` 默认 50、`maxTokens` 默认 240。`memory_style` 不切换开关（避免双源）。
 - `fewShots` 阶段三启用：`[{ "id", "text", "source": { "sessionId", "seq" }, "addedAt" }]`，最多 3 条、每条 ≤80 字（当前保留空数组）。
 - `origin` 记录最后一次写入来源：`stats` / `manual` / `feedback`（阶段一为 `stats` 或 `manual`）。
@@ -152,7 +153,7 @@
 
 - **生效条件**：配置 `enabled === true`、画像存在、样本数达到 `minSamples`（默认 50，且至少各 1 条）、渲染非空。
 - **画像时机**：启用后启动时若 `style-profile.json` 不存在，后台自动 `rebuild` 一次（不阻塞首轮）；`memory_style { action: "rebuild" }` 可随时从归档只读重算；启用且已有画像时，归档新增达到 `rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后，随下一次归档在后台自动重算（`clear` 后不自动复活）；`clear` 后下次 `rebuild` 前不注入。
-- **场景规则（阶段二先行，2026-12-27）**：当偏好里存在列表/小标题/加粗的 `avoid` 约束时，渲染会自动追加一行「场景规则」——闲聊时按偏好少用格式；排错、写代码、步骤说明等技术/任务型内容可以正常使用列表、小标题和加粗来突出关键点。目的是让格式只在需要时出现：技术回答用格式做导航，闲聊保持人味。由模型按当前内容自判，不增加额外的分类调用；显式场景分类、手动覆盖与场景分桶评测留待后续。
+- **场景规则（阶段二先行，2026-12-27）**：当偏好里存在列表/小标题/加粗的 `avoid` 约束时，渲染会自动追加一行「场景规则」——闲聊时按偏好少用格式；排错、写代码、步骤说明等技术/任务型内容可以正常使用列表、小标题和加粗来突出关键点。目的是让格式只在需要时出现：技术回答用格式做导航，闲聊保持人味。默认由模型按当前内容自判（`sceneMode: auto`），不增加额外的分类调用；也支持手动覆盖：`sceneMode: chat` 强制闲聊少格式、`sceneMode: task` 强制技术/任务场景（放宽列表/小标题/加粗，其余偏好仍生效），可通过 `memory_style { action: "set", scene_mode: "task" }` 设置。显式自动分类与场景分桶评测留待后续。
 - **与现有策略段的关系**：策略段（约 544 tokens）已有通用表达约束；风格段只补充「个性化差距」，不重复通用条款；两者冲突时，表达偏好让步于人格底线（自称/称呼），其余以用户显式偏好为优先。约束行使用正向/具体表述。
 - **缓存友好**：风格画像在两次重新统计之间稳定，且位于快照段之后；统计变化不会让快照内容区前缀失效。
 
@@ -180,13 +181,13 @@
 
 ## 10. 评测方案
 
-1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test` + `tests/style-profile.test.mjs` 19 项，覆盖过滤规则、指标、偏好校验、渲染预算（≤240）、场景规则、自动重算判定、存储与 service 语义。
+1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test` + `tests/style-profile.test.mjs` 20 项，覆盖过滤规则、指标、偏好校验、渲染预算（≤240）、场景规则与显式场景覆盖、自动重算判定、存储与 service 语义。
 2. **真实只读代理指标**（已实现）：用户 vs 助手在格式/长度/套话上的差距；可定期跑、观察趋势。
 3. **A/B 盲评**（待做）：
    - 取 20+ 组真实会话提示（脱敏后），同一提示分别用「关风格段 / 开风格段」生成回复；
    - 由用户或评审盲评：自然度（1–5）、八股感（1–5）、人格一致性（1–5）、信息准确性（是否受影响）；
    - 目标：自然度提升、八股感下降、人格一致性与准确性不显著下降。
-4. **回归门槛**（已接入）：`npm test`（含 style-profile 19 项、output-schema 29 项/12 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量：阶段一 93 tokens（约 +8%）；加入场景规则后 147 tokens（约 +12%，超过原建议的 <10% 但远低于 240 上限——后续可精简场景规则措辞或按场景注入）。
+4. **回归门槛**（已接入）：`npm test`（含 style-profile 20 项、output-schema 29 项/12 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量：阶段一 93 tokens（约 +8%）；加入场景规则后 147 tokens（约 +12%，超过原建议的 <10% 但远低于 240 上限——后续可精简场景规则措辞或按场景注入）。
 5. **验收建议**：A/B 盲评 ≥20 组且自然度显著提升、用户可在 1 步内关闭/清空；否则不默认启用。
 
 ### 阶段一首次开启后实测（2026-12-27，本机只读）
@@ -218,7 +219,7 @@
 
 - **阶段 0（本次）**：设计草案 + 只读原型统计（✅ 2026-12-27）。
 - **阶段 1（MVP）**：✅ 已实现（2026-12-27，v0.8.0 发布 2026-12-28）：配置 `styleProfile`（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 19 项、output-schema 29 项（12 工具）、原型脚本复用 lib；Token 基准不回归。待做：真机开/关验证与 A/B 盲评。
-- **阶段 2（先行部分已完成）**：✅ 场景规则（2026-12-27）：闲聊沿用偏好少用格式；排错、写代码、步骤说明等技术/任务型内容允许列表、小标题、加粗；由模型按内容自判，不增加分类调用。待做：显式场景判定/手动覆盖、反馈闭环（`memory_feedback` 风格反馈）、隐式信号、偏差校正、场景分桶评测。
+- **阶段 2（先行部分已完成）**：✅ 场景规则（2026-12-27）：闲聊沿用偏好少用格式；排错、写代码、步骤说明等技术/任务型内容允许列表、小标题、加粗；由模型按内容自判，不增加分类调用。✅ 手动场景覆盖（2026-12-28）：`preferences.sceneMode`（`auto` / `chat` / `task`）+ `memory_style set scene_mode`。待做：显式自动场景分类、反馈闭环（`memory_feedback` 风格反馈）、隐式信号、偏差校正、场景分桶评测。
 - **阶段 3**：认可示例 few-shot（用户确认、可删）、可选 LLM 提炼（默认关）。
 - **不做**：模型微调、声学/语音风格学习、模仿用户口癖、跨用户共享画像。
 

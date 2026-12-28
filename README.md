@@ -235,6 +235,7 @@ archive.jsonl  原文归档（追加写）
 ## 开发中（未发布）
 
 - **状态与画像自动刷新小修（2026-12-28，v0.8.0 后）**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。`tests/style-profile.test.mjs` 19 项、output-schema 29 项、selfcheck 75 项。
+- **表达风格阶段二：显式场景覆盖（2026-12-28，v0.8.0 后）**：风格偏好新增 `sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效），`memory_style set scene_mode` 可切换；`tests/style-profile.test.mjs` 20 项、output-schema 29 项。
 
 ## 版本更新（v0.8.0，2026-12-28）
 

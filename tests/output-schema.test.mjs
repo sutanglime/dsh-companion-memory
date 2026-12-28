@@ -1035,6 +1035,16 @@ await test('memory_style：未接入错误、show/rebuild/set/clear 输出均符
     const same = await call(harness, 'memory_style', { action: 'set', lists: 'allow' }, 'memory_style(set 相同值)')
     assert.equal(same.preferencesChanged, false)
 
+    const chatMode = await call(harness, 'memory_style', { action: 'set', scene_mode: 'chat' }, 'memory_style(set scene_mode=chat)')
+    assert.equal(chatMode.ok, true)
+    assert.equal(chatMode.profile.preferences.sceneMode, 'chat')
+    assert.ok(chatMode.section.includes('当前按闲聊场景'))
+
+    const taskMode = await call(harness, 'memory_style', { action: 'set', scene_mode: 'task' }, 'memory_style(set scene_mode=task)')
+    assert.equal(taskMode.ok, true)
+    assert.equal(taskMode.profile.preferences.sceneMode, 'task')
+    assert.ok(taskMode.section.includes('当前按技术/任务场景'))
+
     const emptySet = await call(harness, 'memory_style', { action: 'set' }, 'memory_style(set 无字段)')
     assert.equal(emptySet.ok, false)
     assert.equal(emptySet.error.code, 'invalid_preferences')
