@@ -55,6 +55,21 @@ function summarizeGroup(entries) {
   }
 }
 
+const TECH_PATTERNS = [
+  /```/,
+  /`[^`\n]+`/,
+  /[A-Za-z]:\\[^\s]+|(?:^|\s)\/[\w.-]+\/[\w./-]+/,
+  /\b(?:error|exception|stack|traceback|npm|pnpm|node|git|api|json|http|sql|python|powershell|pwsh|typescript|javascript)\b/i,
+  /报错|代码|函数|脚本|命令|配置|部署|接口|仓库|提交|修复|排查|调试|测试|日志|依赖|安装|编译|运行|路径|文件|目录|变量|参数|请求|服务器|数据库|终端/,
+]
+
+/** 启发式场景分类：含工具调用 / 代码块 / 技术关键词 → task，其余 chat。只用于评测分桶，不是严格定义。 */
+export function classifyScene(entry) {
+  const text = typeof entry?.text === 'string' ? entry.text : ''
+  if (Array.isArray(entry?.tool_calls) && entry.tool_calls.length > 0) return 'task'
+  return TECH_PATTERNS.some((re) => re.test(text)) ? 'task' : 'chat'
+}
+
 /** 纯函数：按时间点切分并汇总。entries 为归档条目数组。 */
 export function buildStyleEval(entries, { cut, beforeHours = 6 } = {}) {
   const cutMs = typeof cut === 'number' ? cut : Date.parse(cut)
@@ -70,12 +85,19 @@ export function buildStyleEval(entries, { cut, beforeHours = 6 } = {}) {
   })
   const after = turns.filter((e) => Date.parse(e.at) >= cutMs)
   const times = after.map((e) => e.at).sort()
+  const splitByScene = (list) => {
+    const chat = []
+    const task = []
+    for (const entry of list) (classifyScene(entry) === 'task' ? task : chat).push(entry)
+    return { chat: summarizeGroup(chat), task: summarizeGroup(task) }
+  }
   return {
     cut: new Date(cutMs).toISOString(),
     beforeHours: hours,
     beforeWindow: { from: new Date(fromMs).toISOString(), to: new Date(cutMs).toISOString() },
     afterWindow: { from: new Date(cutMs).toISOString(), to: times.length > 0 ? times[times.length - 1] : null },
     groups: { before: summarizeGroup(before), after: summarizeGroup(after) },
+    scenes: { before: splitByScene(before), after: splitByScene(after) },
   }
 }
 
@@ -111,6 +133,24 @@ function renderTable(result) {
   lines.push('')
   const gapText = (g) => (g ? `列表行差 ${g.listLineGap}、八股指数差 ${+(g.eightLegAssistant - g.eightLegUser).toFixed(1)}` : '—')
   lines.push(`助手-用户差距：开启前 ${gapText(b.gap)}；开启后 ${gapText(a.gap)}。`)
+  if (result.scenes) {
+    const { before: bScene, after: aScene } = result.scenes
+    lines.push('')
+    lines.push('场景分桶（启发式：含工具调用 / 代码块 / 技术关键词 → task，其余 chat；仅助手指标）：')
+    lines.push('| 指标 | 开启前·闲聊 | 开启后·闲聊 | 开启前·任务 | 开启后·任务 |')
+    lines.push('| --- | ---: | ---: | ---: | ---: |')
+    const sceneRows = [
+      ['条数', (g) => g.assistant?.count ?? 0],
+      ['列表行占比 %', (g) => g.assistant?.listLineRate ?? '—'],
+      ['含标题消息 %', (g) => g.assistant?.msgRates.hasHeading ?? '—'],
+      ['含加粗消息 %', (g) => g.assistant?.msgRates.hasBold ?? '—'],
+      ['含 emoji 消息 %', (g) => g.assistant?.msgRates.hasEmoji ?? '—'],
+      ['八股指数（启发式）', (g) => g.assistant?.eightLeg ?? '—'],
+    ]
+    for (const [label, getter] of sceneRows) {
+      lines.push(`| ${label} | ${getter(bScene.chat)} | ${getter(aScene.chat)} | ${getter(bScene.task)} | ${getter(aScene.task)} |`)
+    }
+  }
   lines.push('说明：启发式指标不能替代人工盲评；样本小或场景切换时不要把差异全部归因于风格段。')
   return lines.join('\n')
 }
@@ -151,22 +191,31 @@ export function selfTest() {
     },
     { kind: 'turn', speaker: 'user', text: '好，先这样吧', at: '2026-01-01T12:00:00.000Z' },
     { kind: 'turn', speaker: 'assistant', text: '嗯，先好好休息吧，明天再说。', at: '2026-01-01T12:00:01.000Z' },
+    { kind: 'turn', speaker: 'user', text: '帮我修一下这个报错', at: '2026-01-01T12:05:00.000Z' },
+    { kind: 'turn', speaker: 'assistant', text: '这个报错看着像路径问题，检查一下 **配置** 和 `README.md`。', at: '2026-01-01T12:05:01.000Z' },
     { kind: 'turn', speaker: 'user', text: '<system-reminder>系统注入', system_context: true, at: '2026-01-01T12:00:02.000Z' },
     { kind: 'memory_card', summary: '不统计', at: '2026-01-01T12:00:03.000Z' },
   ]
   const result = buildStyleEval(entries, { cut: '2026-01-01T11:00:00.000Z', beforeHours: 2 })
   assert.equal(result.groups.before.assistant.count, 1)
-  assert.equal(result.groups.after.assistant.count, 1)
-  assert.equal(result.groups.after.user.count, 1, '系统注入不计入用户消息')
+  assert.equal(result.groups.after.assistant.count, 2)
+  assert.equal(result.groups.after.user.count, 2, '系统注入不计入用户消息')
   assert.ok(result.groups.before.assistant.msgRates.hasListLine > 0)
   assert.ok(result.groups.before.assistant.msgRates.hasBold > 0)
   assert.equal(result.groups.after.assistant.msgRates.hasListLine, 0)
   assert.equal(result.groups.after.assistant.msgRates.hasHeading, 0)
-  assert.equal(result.groups.after.assistant.msgRates.hasBold, 0)
   assert.ok(result.groups.after.assistant.eightLeg < result.groups.before.assistant.eightLeg)
   assert.ok(result.groups.before.gap && result.groups.after.gap)
+  assert.equal(classifyScene({ text: '今天天气不错' }), 'chat')
+  assert.equal(classifyScene({ text: '帮我看看这个报错' }), 'task')
+  assert.equal(classifyScene({ text: '好的', tool_calls: ['read'] }), 'task')
+  assert.equal(result.scenes.after.chat.assistant.msgRates.hasBold, 0, '闲聊桶不加粗')
+  assert.ok(result.scenes.after.task.assistant.msgRates.hasBold > 0, '任务桶允许加粗')
+  assert.equal(result.scenes.after.task.assistant.count, 1)
+  assert.equal(result.scenes.after.chat.assistant.count, 1)
   const text = renderTable(result)
   assert.ok(text.includes('开启前助手') && text.includes('开启后助手'))
+  assert.ok(text.includes('场景分桶'))
   assert.ok(!text.includes('今天下班好累'), '报告不得输出原文')
   return true
 }

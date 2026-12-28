@@ -37,10 +37,10 @@
 | 关联与扩展 | `links`、`extensions` | `links` 是 A-MEM 式双向关联（已知 id）；`extensions` 是预留的 JSON 对象命名空间 |
 
 **可选分数字段（v2 内扩展，尚未进入排序公式）**：
-- `confidence`、`importance`：0..1 的有限数；缺失时不添加，旧记录不膨胀；自动提炼卡由模型给出 0-1 分值（提示词已要求），模型未给出时补保守默认 `0.6` / `0.5`，越界夹取；
+- `confidence`、`importance`：0..1 的有限数；缺失时不添加，旧记录不膨胀；自动提炼卡由模型给出 0-1 分值（提示词已要求），模型未给出时补保守默认 `0.6` / `0.5`，越界夹取；`memory_feedback` 对已有 `confidence` 的卡片按 `ok` +0.05 / `wrong` −0.1 轻调；
 - `normalizeRecord` 对越界数夹取到 0..1，对非数字/NaN/Infinity 删除字段（宽容加载，避免坏数据崩溃）；
 - 灵魂 `validateSoul` 遇到存在的非法分值会抛 `SoulError('BAD_RECORD')`（严格导入）；导入/导出保留有效值；
-- 当前仅写入/导出/展示，不参与热度或召回打分，留给 P2-2 反馈校准使用；自动提炼暂不产出这两个字段。
+- 当前仅写入/导出/展示，不参与热度或召回打分，留给 P2-2 反馈校准使用；自动提炼卡已产出分数字段（模型给分或默认 0.6 / 0.5），`memory_feedback` 轻调已有 `confidence`。
 
 **`memory_type` 映射（兼容旧数据）**：
 - `facets.types` 含 `howto` / `procedure` / `skill` → `procedural`（做事方法/技能）；
@@ -64,6 +64,7 @@
 - 必须是普通 JSON 对象；不要放无法序列化的值/循环引用；当前不强制写入；
 - 未来能力（教导、跨作用域桥接、外部引用、置信度等）优先放在 `extensions.<feature>` 或新增**可选**顶层字段，不改变既有字段语义；
 - 导出/导入会原样保留；遇到未知 `extensions` 键不得丢弃或报错。
+- 记忆反馈记录写在 `extensions.feedback`（`ok` / `wrong` / `forgot` 计数、`lastVerdict`、`lastAt`）；不参与召回权重，供后续校准。
 
 ## 3. 状态模型（state.json）
 
@@ -148,7 +149,7 @@
 - `tests/entity-index.test.mjs`：规范化、facets 提取、valid/superseded 过滤、最长匹配/整词边界、评分与召回（13 项）。
 - `tests/type-policy.test.mjs`：显式意图识别、boost 范围与同桶排序、无意图零影响、标签与纯度（15 项）。
 - `tests/memory-center.test.mjs`：作用域隔离与按作用域导入导出（11 项，P4-1 M1）。
-- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 29、migration-backup 11、archive-fixes 7、style-profile 20 等模块测试）。
+- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 30、migration-backup 11、archive-fixes 7、style-profile 22 等模块测试）。
 - `dynamics-eval --strict` 仍通过（P1-1 冲突/时间逻辑不受模型字段影响）。
 
 ## 9. 后续（按优先级）

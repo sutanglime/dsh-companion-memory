@@ -11,6 +11,7 @@ import path from 'node:path'
 
 import {
   analyze,
+  applyStyleFeedback,
   buildProfileFromArchiveText,
   clearStyleProfile,
   collectFromArchiveText,
@@ -518,6 +519,57 @@ await test('service：归档文件不存在时 rebuild 得到空样本画像（�
     assert.equal(rebuilt.ok, true)
     assert.equal(rebuilt.profile.samples.userMessages, 0)
     assert.equal(rebuilt.section, '')
+  })
+})
+
+await test('applyStyleFeedback：风格反馈一步微调对应偏好，ok 不改动；已到位则不再变化', async () => {
+  assert.equal(applyStyleFeedback({}, 'ok').changed, false)
+  assert.deepEqual(applyStyleFeedback({ colloquial: 'low' }, 'too_official'), {
+    preferences: normalizePreferences({ colloquial: 'medium' }),
+    changed: true,
+  })
+  assert.equal(applyStyleFeedback({ colloquial: 'medium' }, 'too_official').preferences.colloquial, 'high')
+  assert.equal(applyStyleFeedback({ colloquial: 'high' }, 'too_official').changed, false)
+  assert.equal(applyStyleFeedback({ replyLength: 'auto' }, 'too_long').preferences.replyLength, 'short')
+  assert.equal(applyStyleFeedback({ lists: 'allow' }, 'too_many_lists').preferences.lists, 'avoid')
+  assert.equal(applyStyleFeedback({ emoji: 'normal' }, 'too_many_emoji').preferences.emoji, 'low')
+  assert.equal(applyStyleFeedback({ emoji: 'low' }, 'too_many_emoji').preferences.emoji, 'off')
+  assert.equal(applyStyleFeedback({ emoji: 'off' }, 'too_many_emoji').changed, false)
+})
+
+await test('service.feedback：记录反馈、微调偏好、持久化；rebuild 保留 feedback 偏好与反馈历史', async () => {
+  await withTempDir(async (dir) => {
+    const archivePath = path.join(dir, 'archive.jsonl')
+    await writeFile(archivePath, syntheticArchiveText(), 'utf8')
+    const service = createStyleProfileService({ dataDir: dir, archivePath, config: { enabled: true, minSamples: 2, maxTokens: 240 } })
+    await service.load()
+    await service.rebuild()
+    await service.set({ emoji: 'normal', colloquial: 'low', lists: 'allow', replyLength: 'long' })
+    const fb = await service.feedback('too_official', '太官方了')
+    assert.equal(fb.ok, true)
+    assert.equal(fb.verdict, 'too_official')
+    assert.equal(fb.preferencesChanged, true)
+    assert.equal(fb.profile.preferences.colloquial, 'medium')
+    assert.equal(fb.profile.preferences.lists, 'allow')
+    assert.equal(fb.profile.origin, 'feedback')
+    assert.equal(fb.profile.feedback.length, 1)
+    assert.equal(fb.profile.feedback[0].verdict, 'too_official')
+    assert.equal(fb.profile.feedback[0].note, '太官方了')
+
+    const reloaded = await loadStyleProfile(dir)
+    assert.equal(reloaded.preferences.colloquial, 'medium')
+    assert.equal(reloaded.feedback.length, 1)
+
+    const rebuilt = await service.rebuild()
+    assert.equal(rebuilt.profile.origin, 'feedback', 'feedback 来源的偏好应被 rebuild 保留')
+    assert.equal(rebuilt.profile.preferences.colloquial, 'medium')
+    assert.equal(rebuilt.profile.preferences.lists, 'allow')
+    assert.equal(rebuilt.profile.feedback.length, 1, 'rebuild 应保留反馈历史')
+
+    const ok = await service.feedback('ok')
+    assert.equal(ok.preferencesChanged, false)
+    assert.equal(ok.profile.feedback.length, 2)
+    await assert.rejects(() => service.feedback('nope'), /不支持的风格反馈/)
   })
 })
 

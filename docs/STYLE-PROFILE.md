@@ -125,6 +125,7 @@
   },
   "suggested": { "replyLength": "auto", "lists": "avoid", "headings": "avoid", "bold": "avoid", "emoji": "low", "colloquial": "medium", "sceneMode": "auto", "bannedPhrases": [], "notes": "" },
   "fewShots": [],
+  "feedback": [],
   "origin": "stats"
 }
 ```
@@ -132,6 +133,7 @@
 - `preferences` 是用户可见/可改的旋钮；`features` / `gap` / `eightLeg` / `suggested` 是只读统计，`rebuild` 会覆盖。其中 `sceneMode` 取 `auto`（默认，模型自判）/ `chat`（强制闲聊少格式）/ `task`（强制技术/任务允许列表、小标题、加粗），可手动覆盖场景。
 - `enabled` 不存文件：**唯一开关是插件配置 `styleProfile.enabled`**（默认 `false`）；`minSamples` 默认 50、`maxTokens` 默认 240。`memory_style` 不切换开关（避免双源）。
 - `fewShots` 阶段三启用：`[{ "id", "text", "source": { "sessionId", "seq" }, "addedAt" }]`，最多 3 条、每条 ≤80 字（当前保留空数组）。
+- `feedback`：风格反馈历史（最多 100 条，`{ at, verdict, note? }`），由 `memory_feedback` 写入；`rebuild` 会保留。
 - `origin` 记录最后一次写入来源：`stats` / `manual` / `feedback`（阶段一为 `stats` 或 `manual`）。
 - 加载时 `normalizeProfile` 校验/补齐字段：损坏的 JSON 或非对象按「无画像」处理；非法偏好回退默认值。
 
@@ -157,14 +159,12 @@
 - **与现有策略段的关系**：策略段（约 544 tokens）已有通用表达约束；风格段只补充「个性化差距」，不重复通用条款；两者冲突时，表达偏好让步于人格底线（自称/称呼），其余以用户显式偏好为优先。约束行使用正向/具体表述。
 - **缓存友好**：风格画像在两次重新统计之间稳定，且位于快照段之后；统计变化不会让快照内容区前缀失效。
 
-## 8. 反馈闭环（阶段二，与 P2-2 合并）
+## 8. 反馈闭环（已实现部分，2026-12-28）
 
-- 新工具或扩展 `memory_feedback`（提案）：
-  `memory_feedback { target: "style" | <memory id>, verdict: "ok" | "wrong" | "forgot" | "too_official" | "too_long" | "too_many_lists" | "too_many_emoji", note? }`。
-- 风格反馈写入 `style-profile.json` 的 `feedback` 列表（只留枚举、时间、可选短备注，不留用户原文），
-  按时间衰减聚合，用来修正 `preferences` 或给出「建议旋钮」。
-- 隐式信号（用户改写/重述）只做轻量计数，不自动改写关键词；连续多次同类信号才提示用户确认。
-- 所有反馈可查看、可撤销、可清空；`clear` 时一并清空。
+- ✅ `memory_feedback` 工具：`target` 为记忆卡 id（`verdict`: `ok` / `wrong` / `forgot`）或 `"style"`（`verdict`: `ok` / `too_official` / `too_long` / `too_many_lists` / `too_many_emoji`），`note` 可选（≤200 字）。
+- 记忆卡反馈：写入该卡 `extensions.feedback`（计数、`lastVerdict`、`lastAt`）；已有 `confidence` 时 `ok` +0.05、`wrong` −0.1（夹取 0–1）；`forgot` 不动分值。
+- 风格反馈：写入 `style-profile.json` 的 `feedback`（最多 100 条）；`too_official` → `colloquial` 上调一档（low→medium→high）、`too_long` → `replyLength: short`、`too_many_lists` → `lists: avoid`、`too_many_emoji` → `emoji` 下调一档（normal→low→off）；有变化时 `origin` 记为 `feedback`，`rebuild` 会保留这类偏好与反馈历史。
+- 待做：隐式信号（用户改写/重述的轻量计数）、基于反馈历史的阈值/权重自校准（需评测验证）、反馈查看/撤销界面。
 
 ## 9. 生命周期与隐私（阶段一已实现部分）
 
@@ -181,13 +181,14 @@
 
 ## 10. 评测方案
 
-1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test` + `tests/style-profile.test.mjs` 20 项，覆盖过滤规则、指标、偏好校验、渲染预算（≤240）、场景规则与显式场景覆盖、自动重算判定、存储与 service 语义。
+1. **合成 fixture 自检**（已实现）：`scripts/style-profile-proto.mjs --self-test` + `tests/style-profile.test.mjs` 22 项，覆盖过滤规则、指标、偏好校验、渲染预算（≤240）、场景规则与显式场景覆盖、自动重算判定、反馈闭环、存储与 service 语义。
 2. **真实只读代理指标**（已实现）：用户 vs 助手在格式/长度/套话上的差距；可定期跑、观察趋势。
 3. **A/B 盲评**（待做）：
    - 取 20+ 组真实会话提示（脱敏后），同一提示分别用「关风格段 / 开风格段」生成回复；
    - 由用户或评审盲评：自然度（1–5）、八股感（1–5）、人格一致性（1–5）、信息准确性（是否受影响）；
    - 目标：自然度提升、八股感下降、人格一致性与准确性不显著下降。
-4. **回归门槛**（已接入）：`npm test`（含 style-profile 20 项、output-schema 29 项/12 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量：阶段一 93 tokens（约 +8%）；加入场景规则后 147 tokens（约 +12%，超过原建议的 <10% 但远低于 240 上限——后续可精简场景规则措辞或按场景注入）。
+   - 模板、提示覆盖与 CSV 打分表：[STYLE-AB-EVAL.md](STYLE-AB-EVAL.md)；自动场景分桶（闲聊/任务）已加入 `scripts/style-eval.mjs`。
+4. **回归门槛**（已接入）：`npm test`（含 style-profile 22 项、output-schema 30 项/13 工具）、`eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs` 全部通过；风格预算独立、不超过 240 tokens（测试断言）；默认关闭时 Token 基准不变。真实库开启后增量：阶段一 93 tokens（约 +8%）；加入场景规则后 147 tokens（约 +12%，超过原建议的 <10% 但远低于 240 上限——后续可精简场景规则措辞或按场景注入）。
 5. **验收建议**：A/B 盲评 ≥20 组且自然度显著提升、用户可在 1 步内关闭/清空；否则不默认启用。
 
 ### 阶段一首次开启后实测（2026-12-27，本机只读）
@@ -219,7 +220,7 @@
 
 - **阶段 0（本次）**：设计草案 + 只读原型统计（✅ 2026-12-27）。
 - **阶段 1（MVP）**：✅ 已实现（2026-12-27，v0.8.0 发布 2026-12-28）：配置 `styleProfile`（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 19 项、output-schema 29 项（12 工具）、原型脚本复用 lib；Token 基准不回归。待做：真机开/关验证与 A/B 盲评。
-- **阶段 2（先行部分已完成）**：✅ 场景规则（2026-12-27）：闲聊沿用偏好少用格式；排错、写代码、步骤说明等技术/任务型内容允许列表、小标题、加粗；由模型按内容自判，不增加分类调用。✅ 手动场景覆盖（2026-12-28）：`preferences.sceneMode`（`auto` / `chat` / `task`）+ `memory_style set scene_mode`。待做：显式自动场景分类、反馈闭环（`memory_feedback` 风格反馈）、隐式信号、偏差校正、场景分桶评测。
+- **阶段 2（先行部分已完成）**：✅ 场景规则（2026-12-27）；✅ 手动场景覆盖（2026-12-28）：`preferences.sceneMode`（`auto` / `chat` / `task`）+ `memory_style set scene_mode`；✅ 反馈闭环（2026-12-28）：`memory_feedback` 记录风格/记忆卡反馈并轻调偏好与 `confidence`；✅ 场景分桶评测（`scripts/style-eval.mjs` 闲聊/任务）。待做：显式自动场景分类、隐式信号、偏差校正、A/B 盲评实际打分（模板见 [STYLE-AB-EVAL.md](STYLE-AB-EVAL.md)）。
 - **阶段 3**：认可示例 few-shot（用户确认、可删）、可选 LLM 提炼（默认关）。
 - **不做**：模型微调、声学/语音风格学习、模仿用户口癖、跨用户共享画像。
 

@@ -122,6 +122,10 @@
   （默认保留手动偏好，`reset_preferences: true` 用统计建议覆盖）、`set` 修改偏好旋钮（回复长度 / 列表 / 标题 / 加粗 /
   emoji / 口语度 / 禁用说法 / 备注）、`clear` 清空画像。只调表达方式，不改人格与记忆内容；
   需配置 `styleProfile.enabled: true` 才注入（独立 240-token 预算，见 [docs/STYLE-PROFILE.md](docs/STYLE-PROFILE.md)）。
+- `memory_feedback` — 记录用户反馈：`target` 传记忆卡 id（`verdict`: `ok` / `wrong` / `forgot`）或 `"style"`
+  （`ok` / `too_official` / `too_long` / `too_many_lists` / `too_many_emoji`），`note` 可选；
+  记忆卡反馈记入 `extensions.feedback` 并轻调 `confidence`（`ok` +0.05 / `wrong` −0.1），
+  风格反馈记入 `style-profile.json` 的 `feedback` 并微调对应偏好（一步）。
 
 删除与更正会**立即**让已授权的召回副本失效，不需要等 30 分钟许可到期。
 
@@ -234,8 +238,11 @@ archive.jsonl  原文归档（追加写）
 
 ## 开发中（未发布）
 
-- **状态与画像自动刷新小修（2026-12-28，v0.8.0 后）**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。`tests/style-profile.test.mjs` 19 项、output-schema 29 项、selfcheck 75 项。
-- **表达风格阶段二：显式场景覆盖（2026-12-28，v0.8.0 后）**：风格偏好新增 `sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效），`memory_style set scene_mode` 可切换；`tests/style-profile.test.mjs` 20 项、output-schema 29 项。
+v0.8.0 之后的三批改动（2026-12-28）：
+
+- **状态与画像自动刷新小修**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。
+- **表达风格阶段二：显式场景覆盖**：风格偏好新增 `sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效），`memory_style set scene_mode` 可切换。
+- **表达风格阶段二：反馈闭环与场景分桶**：新增 `memory_feedback` 工具（风格与记忆卡反馈；风格反馈微调偏好并写入 `feedback` 历史，记忆卡反馈写 `extensions.feedback` 并轻调 `confidence`）；`scripts/style-eval.mjs` 新增闲聊/任务场景分桶；新增 [docs/STYLE-AB-EVAL.md](docs/STYLE-AB-EVAL.md) 盲评模板（实际打分待执行）。当前测试：`tests/style-profile.test.mjs` 22 项、output-schema 30 项（13 个 `memory_*` 工具）、selfcheck 75 项。
 
 ## 版本更新（v0.8.0，2026-12-28）
 

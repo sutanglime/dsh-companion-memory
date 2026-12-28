@@ -41,6 +41,7 @@ const EXPECTED_TOOLS = [
   'memory_checkup',
   'memory_recap',
   'memory_style',
+  'memory_feedback',
 ]
 
 let passed = 0
@@ -402,7 +403,7 @@ await test('无损 JSON 校验能识别隐藏的 undefined / NaN', () => {
   assert.deepEqual(cleanErrors, [])
 })
 
-await test('全部 12 个 memory_* 工具注册，output.schema 关键类型声明不被放宽', async () => {
+await test('全部 13 个 memory_* 工具注册，output.schema 关键类型声明不被放宽', async () => {
   await withHarness({}, async (harness) => {
     assert.deepEqual([...harness.tools.keys()].sort(), [...EXPECTED_TOOLS].sort())
     for (const [name, definition] of harness.tools) {
@@ -1077,6 +1078,56 @@ await test('memory_status：先加载向量缓存再统计，不会把已缓存�
     assert.equal(result.vector.vectors, 1)
     assert.equal(result.vector.dim, 4)
     assert.equal(fresh.loaded, true)
+  })
+})
+
+await test('memory_feedback：风格反馈微调偏好、记忆卡反馈更新 confidence/extensions，错误路径符合 schema', async () => {
+  await withHarness({ config: { styleProfile: { enabled: true, minSamples: 0 } } }, async (harness) => {
+    const set = await call(
+      harness,
+      'memory_style',
+      { action: 'set', colloquial: 'low', emoji: 'normal', lists: 'allow', reply_length: 'long' },
+      'memory_feedback 前置 set',
+    )
+    assert.equal(set.ok, true)
+    const styleFb = await call(harness, 'memory_feedback', { target: 'style', verdict: 'too_official', note: '太官方了' }, 'memory_feedback(style too_official)')
+    assert.equal(styleFb.ok, true)
+    assert.equal(styleFb.verdict, 'too_official')
+    assert.equal(styleFb.preferencesChanged, true)
+    assert.equal(styleFb.profile.preferences.colloquial, 'medium')
+    assert.equal(styleFb.profile.feedback[0].verdict, 'too_official')
+    const styleOk = await call(harness, 'memory_feedback', { target: 'style', verdict: 'ok' }, 'memory_feedback(style ok)')
+    assert.equal(styleOk.preferencesChanged, false)
+    assert.equal(styleOk.profile.feedback.length, 2)
+    const styleBad = await call(harness, 'memory_feedback', { target: 'style', verdict: 'wrong' }, 'memory_feedback(style invalid verdict)')
+    assert.equal(styleBad.ok, false)
+    assert.equal(styleBad.error.code, 'style_error')
+
+    const memo = await call(
+      harness,
+      'memory_remember',
+      { summary: '反馈测试卡', source_excerpt: '老大：记一下。', confidence: 0.7, importance: 0.8 },
+      'memory_feedback 前置 remember',
+    )
+    assert.equal(typeof memo.id, 'string')
+    const wrong = await call(harness, 'memory_feedback', { target: memo.id, verdict: 'wrong', note: '记错了' }, 'memory_feedback(memory wrong)')
+    assert.equal(wrong.ok, true)
+    assert.equal(wrong.verdict, 'wrong')
+    assert.equal(wrong.confidence, 0.6)
+    assert.equal(wrong.feedback.wrong, 1)
+    assert.equal(wrong.feedback.lastVerdict, 'wrong')
+    const okFb = await call(harness, 'memory_feedback', { target: memo.id, verdict: 'ok' }, 'memory_feedback(memory ok)')
+    assert.equal(okFb.confidence, 0.65)
+    assert.equal(okFb.feedback.ok, 1)
+    const forgotFb = await call(harness, 'memory_feedback', { target: memo.id, verdict: 'forgot' }, 'memory_feedback(memory forgot)')
+    assert.equal(forgotFb.feedback.forgot, 1)
+    assert.equal(forgotFb.confidence, 0.65)
+    const missing = await call(harness, 'memory_feedback', { target: 'nope', verdict: 'ok' }, 'memory_feedback(not_found)')
+    assert.equal(missing.ok, false)
+    assert.equal(missing.error.code, 'not_found')
+    const badVerdict = await call(harness, 'memory_feedback', { target: memo.id, verdict: 'too_official' }, 'memory_feedback(memory invalid verdict)')
+    assert.equal(badVerdict.ok, false)
+    assert.equal(badVerdict.error.code, 'invalid_verdict')
   })
 })
 
