@@ -291,8 +291,10 @@ vectors.sqlite 可选 SQLite 向量表（默认关闭，派生数据）
 - **删除审计**：`audit.jsonl` append-only，记录 `memory.delete` / `archive.purge` / `archive.reclassify` /
   `style.clear` / `import.replace` / `export` 等动作的时间、条数与范围，**不写正文、理由或密钥**；
   `memory_dashboard` 会汇总审计条数与最近动作。
-- **静态加密尚未实现**：当前文件是本地明文（依赖系统权限与全盘加密）；迁移步骤（灵魂导出/导入、归档复制、
-  派生缓存重建、按作用域隔离）与完整边界见 [docs/PRIVACY.md](docs/PRIVACY.md)。
+- **静态加密（可选，默认关闭）**：`security.encryption.enabled: true` 后使用 AES-256-GCM 加密 records/state/archive/style/audit 与向量二进制缓存，
+  支持 `keyEnv` / `keyFile`（32 字节 hex 或 base64）；缺密钥/错密钥/篡改 fail-closed；开启时自动把旧明文数据迁移为加密信封，
+  SQLite 后端（明文）会被跳过并回退。详见 [docs/ENCRYPTION.md](docs/ENCRYPTION.md);
+  迁移步骤（灵魂导出/导入、归档复制、派生缓存重建、按作用域隔离）与完整边界见 [docs/PRIVACY.md](docs/PRIVACY.md)。
 
 ## 装到别人的陪伴 AI 上
 
@@ -312,6 +314,7 @@ vectors.sqlite 可选 SQLite 向量表（默认关闭，派生数据）
 ## 开发中（未发布）
 
 - **P1-3 续：SQLite 向量表（可选，默认关闭）**：新增 `lib/vector-store-sqlite.js`（`vectors.sqlite` 中 `meta` + `vectors` 表，Float32 BLOB、事务整体替换、坏行/不完整返回 null）；`VectorIndex` 支持 `options.store` 存储后端（默认仍是二进制文件缓存），开启 `archiveIndex.vector.sqlite.enabled` 时由 `index.js` 动态加载并通过 `store` 使用 SQLite；首次切换自动迁移仍有效的旧二进制缓存（不重新 embedding），缓存指纹/维度校验/增量同步/删除回收行为与文件缓存一致；`stats()` 增加 `cacheBackend`；新增 `tests/vector-sqlite.test.mjs` 5 项。真实库只读迁移：2,312 条 512 维向量约 58ms、DB ≈9.8MB、重载 ≈34ms。尚未接入 sqlite-vec 原生扩展（当前 BLOB + JS 余弦）。`.gitignore` 与 CI 隐私闸加入 `vectors.sqlite`。
+- **P2-4 静态加密（可选，默认关闭）**：新增 `lib/encryption.js`（AES-256-GCM 信封 + `CME1` 二进制信封 + 密钥解析/环境变量/密钥文件）；`security.encryption` 配置（默认关闭，缺密钥/非法密钥 fail-closed）；`MemoryStore`（records/state/archive/迁移备份）、表达风格画像（含从加密归档 rebuild）、审计日志、向量二进制缓存、归档重标全部接入加密；启用时自动将旧明文 records/state/archive/style/audit 行/明文向量缓存迁移为加密文件；加密开启时跳过明文 SQLite 后端并回退内存索引/文件缓存（旧 SQLite 文件需手动删除）；`memory_dashboard` CLI 支持 `--key-env/--key-file`；新增 [docs/ENCRYPTION.md](docs/ENCRYPTION.md)；`tests/encryption.test.mjs` 10 项。未实现自动回明文/密钥轮换工具；soul 导出文件不自动加密。
 
 ## 版本更新（v0.9.0，2026-12-28）
 

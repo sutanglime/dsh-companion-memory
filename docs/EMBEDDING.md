@@ -79,6 +79,8 @@ archiveIndex:
 - 性能参考（本机真实缓存只读、临时 DB）：2,312 条 512 维 — 迁移/写入约 58ms、DB 约 9.8MB、重载约 34ms；二进制文件为 4.85MB。
 - `VectorIndex.stats()` 新增 `cacheBackend: 'file' | 'sqlite'`；`cachePath` 指向当前后端文件。
 - 隐私：`vectors.sqlite` 与 `vectors-*.bin` 同属派生语义数据，不入版本库（`.gitignore` / CI 隐私闸）。
+- 静态加密：开启 `security.encryption` 时 `vector.sqlite` 被跳过（SQLite 明文不兼容），`vectors-*.bin` 改为 `CME1` 二进制信封保存；
+  无密钥/错密钥加载会 fail-closed（见 [ENCRYPTION.md](ENCRYPTION.md)）。
 
 ## 升级 / 回滚步骤
 

@@ -1,7 +1,8 @@
 # 隐私与安全（P2-4）
 
 > 状态：敏感信息检测/脱敏、删除审计、体检隐私项、跨机迁移文档已实现（2026-12-28，v0.9.0 发布）；
-> **静态加密尚未实现**（见 §5 边界，不要把它当成已加密产品）。
+> **可选静态加密（AES-256-GCM，默认关闭）**也已实现（2026-12-28，v0.9.0 后未发布，见 §5 与 [ENCRYPTION.md](ENCRYPTION.md)）；
+> 默认不启用时仍是本地明文，需要显式开启密钥与 `security.encryption.enabled: true`。
 > 相关：[ROADMAP.md](ROADMAP.md) P2-4、[MEMORY-MODEL.md](MEMORY-MODEL.md) §6 迁移备份、[STYLE-PROFILE.md](STYLE-PROFILE.md) 存储。
 
 ## 1. 数据在哪里
@@ -24,6 +25,9 @@
 当前对话与模型请求，这是正常使用所必需的隐私边界。**不要把 dataDir 或插件目录打包发出去**；仓库的
 `.gitignore` 与 CI 隐私闸覆盖了 `archive.jsonl`、`records.json`、`state.json`、`style-profile.json`、
 `archive-index.sqlite`、`vectors.sqlite`、`audit.jsonl` 与 `node_modules`。
+
+开启静态加密后，下表中的 `records.json` / `state.json` / `style-profile.json` / `archive.jsonl` / `audit.jsonl` /
+`vectors-*.bin` / 新迁移备份会以加密信封保存（SQLite 后端不兼容、会被跳过），详见 [ENCRYPTION.md](ENCRYPTION.md)。
 
 ## 2. 默认本地 embedding
 
@@ -90,17 +94,21 @@
 - `memory_import replace` 会替换记忆卡与连续性，但**不触碰 `archive.jsonl`**；
 - 已生成的向量缓存与 SQLite 索引会在归档变更后重建/同步（`refreshArchiveCaches`）；外部备份、导出副本、系统快照不在本插件控制内。
 
-## 5. 静态加密（当前边界）
+## 5. 静态加密（可选，默认关闭）
 
-**尚未实现**：`records.json` / `state.json` / `archive.jsonl` / `style-profile.json` / `audit.jsonl` / 可选 SQLite 均为本地明文
-（仅依赖操作系统文件权限）。当前建议：
+已实现可选的 AES-256-GCM 静态加密（`security.encryption.enabled: true`，密钥来自 `keyEnv` 或 `keyFile`）：
+
+- **覆盖**：`records.json` / `state.json` / `style-profile.json`（整份文本信封）、`archive.jsonl` / `audit.jsonl`（逐行信封）、
+  `vectors-*.bin`（`CME1` 二进制信封）、开启加密后新建的迁移备份；启用后首次加载会把仍是明文的数据/画像/审计行/旧向量缓存自动改写为加密信封。
+- **不覆盖**：可选 SQLite 后端（`archive-index.sqlite` / `vectors.sqlite`，明文 SQLite；开启加密时被跳过并回退内存索引/加密文件缓存，旧文件需手动删）、
+  `memory_export` 写出的 soul 文件、本插件之外的 DSH 会话日志与系统快照、旧的历史备份。
+- **fail-closed**：缺密钥、密钥非法、密钥不匹配或数据被篡改时拒绝以空记忆/明文继续，也不会覆盖原文件；
+  密钥丢失则加密数据不可恢复（请备份密钥）；目前没有自动回明文/原地轮换密钥工具。
+- 详见 [ENCRYPTION.md](ENCRYPTION.md)。即使开启静态加密，仍建议：
 
 - 开启操作系统全盘加密（BitLocker / FileVault / LUKS），收紧 dataDir 的目录 ACL；
 - 备份与跨机传输使用加密介质/加密压缩包；`memory_export redact:true` 仅对导出副本脱敏，不能替代加密；
 - 不要把 dataDir、`cordis.patch.yml`（本机配置）或任何 `*.bak.json` 提交进版本库。
-
-后续方向（未排期）：口令/密钥文件驱动的 AES-256-GCM 静态加密，覆盖 records/state/archive/style/audit，
-含迁移、密钥轮换、损坏恢复与检索性能评估；实施前文档不会声称已加密。
 
 ## 6. 跨机迁移策略
 
@@ -112,6 +120,7 @@
 | 对话原文归档 | 手动复制 `archive.jsonl`（停插件后） | `memory_export` 明确**不含**归档；`memory_import` 不清空目标归档 |
 | 表达风格画像 | 可选复制 `style-profile.json` | 派生自归档的聚合数据；不复制则在新机 `memory_style rebuild` 重算 |
 | 向量缓存 | 建议不复制 | `vectors-*.bin` / 可选 `vectors.sqlite` 均由 `VectorIndex` 按需重建；模型或路径变化时自动失效 |
+| 静态加密密钥 | 单独安全传递（不要放同目录明文） | 开启静态加密时必须带对应密钥，复制密文文件没有密钥无法解密；密钥丢失不可恢复 |
 | SQLite 索引 | 建议不复制 | 删除后首次召回自动重建；或由 `ensureFresh` 检测归档大小后重建 |
 | 审计日志 | 可选复制 `audit.jsonl` | 仅元数据，追加写；不复制不影响功能 |
 
@@ -133,7 +142,9 @@
 - `tests/privacy-audit.test.mjs` 9 项：识别各敏感类型与不误报、脱敏（含不修改入参）、卡片扫描、体检 `sensitive_data`
   不回显原值、审计白名单字段与坏行处理、`memory_forget delete` / `archive purge` / `style clear` / `export redact:true` 审计、
   看板审计汇总。
-- 既有回归：`npm test`（selfcheck 75、checkup 17、output-schema 32、archive-sqlite 5、style-profile 23 等）、
+- `tests/encryption.test.mjs` 10 项：密钥解析/环境变量与密钥文件、信封与二进制篡改/缺密钥、MemoryStore 加密与 fail-closed 不覆盖、
+  明文→加密迁移与混合归档、迁移备份加密、style 画像（含从加密归档 rebuild）、审计、向量缓存、归档重标（加密备份）、`resolveConfig` 合并。
+- 既有回归：`npm test`（selfcheck 75、checkup 17、output-schema 32、archive-sqlite 5、style-profile 23、encryption 10 等）、
   `eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs`。
 - CI 隐私闸：`git ls-files` 不得包含 `archive.jsonl` / `archive-index.sqlite` / `vectors.sqlite` / `records.json` /
   `state.json` / `style-profile.json` / `audit.jsonl` / `node_modules`。

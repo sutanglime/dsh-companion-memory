@@ -15,6 +15,8 @@ import { MemoryStore, resolveDataDir } from './lib/store.js'
 import { createStyleProfileService, renderStyleSection, shouldRefreshStyleProfile } from './lib/style-profile.js'
 import { registerMemoryTools } from './lib/tools.js'
 import { runExtraction } from './lib/extract.js'
+import { isEncryptionError, resolveEncryptionKey } from './lib/encryption.js'
+import { createAuditLog } from './lib/audit.js'
 
 export const name = 'companion-memory'
 export const inject = ['tools']
@@ -34,21 +36,56 @@ function warn(ctx, message) {
 export async function apply(ctx, config) {
   const resolved = resolveConfig(config)
   const dataDir = resolveDataDir(config)
-  const store = new MemoryStore(dataDir)
+  let encryptionKey = null
+  try {
+    encryptionKey = await resolveEncryptionKey(resolved.security.encryption, { dataDir })
+  } catch (error) {
+    warn(ctx, `dsh-companion-memory: 静态加密配置错误，插件拒绝以明文继续：${error && error.message ? error.message : String(error)}`)
+    throw error
+  }
+  const store = new MemoryStore(dataDir, { encryptionKey })
   try {
     await store.load()
   } catch (error) {
+    if (isEncryptionError(error)) {
+      warn(
+        ctx,
+        `dsh-companion-memory: 记忆数据解密失败（密钥不匹配或文件损坏），拒绝以空记忆继续：${error && error.message ? error.message : String(error)}`,
+      )
+      throw error
+    }
     warn(ctx, `dsh-companion-memory: 读取 ${dataDir} 失败，将从空记忆继续：${error && error.message ? error.message : String(error)}`)
   }
-  const styleService = createStyleProfileService({ dataDir, archivePath: store.archivePath, config: resolved.styleProfile })
+  const auditLog = createAuditLog(dataDir, { key: encryptionKey })
+  if (encryptionKey) {
+    try {
+      await auditLog.migrate()
+    } catch (error) {
+      if (isEncryptionError(error)) {
+        warn(ctx, `dsh-companion-memory: 审计日志解密失败，拒绝继续：${error && error.message ? error.message : String(error)}`)
+        throw error
+      }
+      warn(ctx, `dsh-companion-memory: 审计日志迁移为加密存储失败：${error && error.message ? error.message : String(error)}`)
+    }
+  }
+  const styleService = createStyleProfileService({ dataDir, archivePath: store.archivePath, config: resolved.styleProfile, key: encryptionKey })
   try {
     await styleService.load()
   } catch (error) {
+    if (isEncryptionError(error)) {
+      warn(ctx, `dsh-companion-memory: 表达风格画像解密失败，拒绝继续：${error && error.message ? error.message : String(error)}`)
+      throw error
+    }
     warn(ctx, `dsh-companion-memory: 读取表达风格画像失败，将按无画像处理：${error && error.message ? error.message : String(error)}`)
   }
 
   let archiveIndex = new ArchiveIndex(resolved.archiveIndex)
-  if (resolved.archiveIndex.sqlite && resolved.archiveIndex.sqlite.enabled === true) {
+  if (encryptionKey && resolved.archiveIndex.sqlite && resolved.archiveIndex.sqlite.enabled === true) {
+    warn(
+      ctx,
+      'dsh-companion-memory: 静态加密已启用，但 SQLite 归档索引是明文后端，已跳过并改用内存索引（可删除旧 archive-index.sqlite）。',
+    )
+  } else if (resolved.archiveIndex.sqlite && resolved.archiveIndex.sqlite.enabled === true) {
     try {
       const { SqliteArchiveIndex } = await import('./lib/archive-index-sqlite.js')
       archiveIndex = new SqliteArchiveIndex(resolved.archiveIndex, { dataDir })
@@ -61,10 +98,17 @@ export async function apply(ctx, config) {
   }
   const vectorConfig = resolved.archiveIndex.vector
   let vectorStore = null
+  if (encryptionKey && vectorConfig && vectorConfig.sqlite && vectorConfig.sqlite.enabled === true) {
+    warn(
+      ctx,
+      'dsh-companion-memory: 静态加密已启用，但 SQLite 向量表是明文后端，已跳过并改用加密的二进制向量缓存（可删除旧 vectors.sqlite）。',
+    )
+  }
   if (
     resolved.archiveIndex.enabled &&
     vectorConfig &&
     vectorConfig.enabled &&
+    !encryptionKey &&
     vectorConfig.sqlite &&
     vectorConfig.sqlite.enabled === true
   ) {
@@ -81,7 +125,7 @@ export async function apply(ctx, config) {
   }
   const vectorIndex =
     resolved.archiveIndex.enabled && vectorConfig && vectorConfig.enabled
-      ? new VectorIndex(vectorConfig, { dataDir, store: vectorStore || undefined })
+      ? new VectorIndex(vectorConfig, { dataDir, store: vectorStore || undefined, encryptionKey })
       : null
   const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
   let lastLifecycleAt = 0
@@ -331,7 +375,10 @@ export async function apply(ctx, config) {
     backfill: (limitPerSession) => runBackfill(limitPerSession),
     purge: (options) => purgeArchiveRange(options),
     reclassifySystemContext: async (options = {}) => {
-      const result = await reclassifySystemContextInArchive(store.archivePath, { apply: options && options.apply === true })
+      const result = await reclassifySystemContextInArchive(store.archivePath, {
+        apply: options && options.apply === true,
+        key: encryptionKey,
+      })
       if (result.ok && result.applied && result.changed > 0) await refreshArchiveAfterMutation()
       return result
     },
@@ -347,6 +394,7 @@ export async function apply(ctx, config) {
     vectorIndex,
     extract: (options = {}) => runExtraction({ ctx, store, config: resolved, archiveIndex, force: options.force === true }),
     style: styleService,
+    audit: auditLog,
   })
 
   // 启用表达风格适配但还没有画像时，启动后后台统计一次（不阻塞首轮；注入段在画像就绪后自动生效）。

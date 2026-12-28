@@ -83,7 +83,8 @@
 
 ### P2-4 隐私与安全
 - ✅ **先行实现（2026-12-28，v0.9.0 发布）**：`lib/privacy.js` 敏感信息检测/脱敏（手机号、邮箱、18 位身份证号、Luhn 校验银行卡号、`sk-`/`ghp_`/`github_pat_`/`xox?`/`AKIA`/`AIza`/`glpat-`/JWT 等 API 密钥、Bearer 令牌、私钥块、疑似口令赋值；排除占位词）；`memory_checkup` 新增 `sensitive_data`（medium，仅报类型计数与卡片 id、不回显原值，`counts.privacy`）；`memory_export` 新增 `redact:true`（仅脱敏导出副本，本机数据不变，返回 `redaction`）；`lib/audit.js` 的 append-only `audit.jsonl`（白名单字段：at/action/count/mode/scope/target；不含正文/理由/密钥）接入 `memory.delete`、`archive.purge`、`archive.reclassify`、`style.clear`、`import.replace`、`export`；`memory_dashboard` 汇总审计条数与最近动作；新增 [PRIVACY.md](PRIVACY.md)（数据清单、默认本地 embedding、删除边界、静态加密边界与跨机迁移策略）；真实库只读聚合：7 张卡 0 命中、归档 5,730 条约 6 条命中（仅计数，未自动改写）；`tests/privacy-audit.test.mjs` 9 项；默认本地 embedding 已在配置默认（python 侧车，`provider: http` 需显式选择）。
-- ⏳ 尚未做：**静态加密**（当前为本地明文，依赖系统权限/全盘加密；AES-256-GCM、密钥轮换与损坏恢复未实现）；归档原文的按需自动脱敏；`retention`/自动清理策略；敏感信息模式的可配置扩展。
+- ✅ **可选静态加密（2026-12-28，v0.9.0 后未发布；默认关闭）**：`lib/encryption.js`（AES-256-GCM、随机 IV、AAD；文本信封 + `CME1` 二进制信封；密钥解析/环境变量/`keyFile`，32 字节 hex/base64）；`security.encryption.enabled` 默认关闭，缺少/非法/错误密钥或数据被篡改时 fail-closed 且不覆盖原文件；`MemoryStore`（records/state/archive/迁移备份）、`style-profile`（含从加密归档 rebuild）、`audit`、`VectorIndex` 二进制缓存、`archive-maintenance` 重标均接入；启用后首次加载自动将旧明文 records/state/archive/profile/audit 行/明文向量缓存改写为加密信封；混合明文/密文归档可读；加密开启时跳过明文 SQLite 后端（archive-index.sqlite / vectors.sqlite）并回退内存索引/文件缓存（旧 SQLite 文件需手动清理）；`memory_dashboard` CLI 支持 `--key-env/--key-file`；文档 [ENCRYPTION.md](ENCRYPTION.md)；`tests/encryption.test.mjs` 10 项并接入 npm test/CI。未实现自动回明文/密钥轮换工具；soul 导出文件不自动加密。
+- ⏳ 尚未做：密钥轮换/回明文维护工具；SQLite 后端加密（SQLCipher 或替代方案）；`memory_export` 加密选项；归档原文的按需自动脱敏；`retention`/自动清理策略；敏感信息模式的可配置扩展；全量加密迁移的性能/大规模测试。
 
 
 ---
@@ -228,3 +229,4 @@
 - ✅ **P0-2 合成评测硬门限进 CI（2026-12-28，v0.9.0 发布）**：`eval/dynamics-eval.mjs --strict` 接入 npm test 与 CI（合成 fixtures；真实快照仅本地诊断）；真实语料脱敏评测与更大规模回归仍待用户参与。
 - ✅ **P2-3 与 dsh-world 边界文档（2026-12-28，v0.9.0 发布）**：新增 `docs/DSH-WORLD.md`（隔离、风险、分工建议、互通边界；不做自动互通/适配器）。
 - ✅ **P1-3 续：SQLite 向量表（2026-12-28，v0.9.0 后未发布；可选，默认关闭）**：`lib/vector-store-sqlite.js`（`vectors.sqlite`：`meta` + `vectors` BLOB 表）+ `VectorIndex` 的 `options.store` 存储后端 + `engine.js` 的 `archiveIndex.vector.sqlite` 配置（默认关闭）；`index.js` 动态加载（不可用回退文件缓存）；首次切换自动迁移旧二进制缓存；真实库只读迁移 2,312 条 512 维约 58ms、DB ≈9.8MB、重载 ≈34ms；`tests/vector-sqlite.test.mjs` 5 项；`.gitignore`/CI 隐私闸加入 `vectors.sqlite`；README/EMBEDDING/PRIVACY 同步；sqlite-vec 原生扩展未接入。
+- ✅ **P2-4 可选静态加密（2026-12-28，v0.9.0 后未发布；默认关闭）**：`lib/encryption.js` + `security.encryption`（AES-256-GCM，keyEnv/keyFile，fail-closed）；接入 store/records/state/archive/迁移备份、style-profile、audit、VectorIndex 加密缓存、archive-maintenance 重标；启用时自动迁移旧明文文件/行/向量缓存；加密开启时跳过明文 SQLite 后端并告警；`docs/ENCRYPTION.md`；`tests/encryption.test.mjs` 10 项；未实现自动回明文/密钥轮换工具，soul 导出仍为明文（可 redact）。

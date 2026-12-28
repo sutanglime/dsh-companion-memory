@@ -69,6 +69,7 @@ jobs:
           node tests/archive-rounds.test.mjs
           node tests/archive-sqlite.test.mjs
           node tests/privacy-audit.test.mjs
+          node tests/encryption.test.mjs
           node tests/style-profile.test.mjs
 
       - name: 表达风格原型自检（合成数据）
