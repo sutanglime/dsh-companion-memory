@@ -64,6 +64,7 @@ jobs:
           node tests/output-schema.test.mjs
           node tests/migration-backup.test.mjs
           node tests/archive-fixes.test.mjs
+          node tests/archive-rounds.test.mjs
           node tests/style-profile.test.mjs
 
       - name: 表达风格原型自检（合成数据）

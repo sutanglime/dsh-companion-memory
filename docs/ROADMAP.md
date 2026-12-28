@@ -44,9 +44,7 @@
 - ✅ **已完成（2026-12-24）**：稳定 `fact_key` 自动 supersede（提取与 `memory_remember`）；`valid_from` / `valid_to` / `superseded_by` 时间边；`ArchiveIndex` 对「现在 / 目前…」类线索做时间重排，问旧事仍不惩罚年代；`dynamics-eval --strict` 通过。
 
 ### P1-2 归档按轮聚合 + 长消息分段
-- 现在归档单位是 message（助手条目远多于用户）
-- 用已有 `turn` / `step` 聚合为交互轮；长消息 chunk
-- 摘录窗口围绕命中位置（已有 `excerptOf` 可复用）
+- ✅ 已实现（2026-12-28，v0.8.0 后未发布）：归档原文仍按消息保存；`ArchiveIndex` 内部把长消息切块（段落/句/字符；`maxEntryTokens` 默认 600、`maxChunksPerEntry` 默认 40），BM25 按块打分、条目级 df/覆盖率（单块条目与旧公式一致）；同 `session+turn` 的命中按轮合并（items / candidates / 向量 RRF；条目带 `round_id` / `turn`）；摘录取命中块附近；消息级 `entries`/`byId` 保持兼容；新增 `tests/archive-rounds.test.mjs` 4 项。
 
 ### P1-3 存储升级
 - 内存倒排索引 1824 条约 28MB；50k 有上限保护但内存线性
@@ -222,3 +220,4 @@
 - ✅ **表达风格阶段二：显式场景覆盖（2026-12-28，v0.8.0 后未发布）**：`preferences.sceneMode`（`auto` 模型自判 / `chat` 强制闲聊少格式 / `task` 强制技术/任务允许列表、小标题、加粗，其余偏好仍生效）+ `memory_style set scene_mode`；`tests/style-profile.test.mjs` 20 项（新增 chat/task 渲染覆盖）；output-schema 29 项。
 - ✅ **表达风格阶段二：反馈闭环 + 场景分桶 + A/B 模板（2026-12-28，v0.8.0 后未发布）**：新增 `memory_feedback` 工具（风格反馈微调偏好并写 `feedback` 历史；记忆卡反馈写 `extensions.feedback`，`ok` +0.05 / `wrong` −0.1 轻调已有 `confidence`）；`scripts/style-eval.mjs` 增加闲聊 / 任务场景分桶（启发式）；新增 [STYLE-AB-EVAL.md](STYLE-AB-EVAL.md) 盲评模板；`tests/style-profile.test.mjs` 22 项、output-schema 30 项（13 个 `memory_*` 工具）、selfcheck 75 项；A/B 盲评实际打分待执行。
 - ✅ **表达风格阶段三先行：few-shot 认可示例（2026-12-28，v0.8.0 后未发布）**：`memory_style` 新增 `add_example` / `remove_example`（≤3 条、每条 ≤80 字、可带来源备注，存 `fewShots`；`clear` 一并清空，`rebuild` 保留）；渲染时按预算追加「表达示例（用户认可）」（超出 240-token 预算则按行丢弃）；删除字段用 `exampleRemoved`（避开 purge 的数值 `removed`）；`tests/style-profile.test.mjs` 23 项、output-schema 31 项、selfcheck 75 项。
+- ✅ **P1-2 归档按轮聚合 + 长消息分段（2026-12-28，v0.8.0 后未发布）**：`ArchiveIndex` 内部按消息切块（`maxEntryTokens` 600 / `maxChunksPerEntry` 40；换行、句末、字符硬切），BM25 块级 tf + 条目级 df/覆盖率（单块条目与旧公式一致）；同 `session+turn` 命中在 BM25、candidates 与向量 RRF 中按轮合并（item 带 `round_id` / `turn`）；摘录取命中块附近；消息级 `entries`/`byId`、向量同步、自动提炼、会话摘要保持兼容；新增 `tests/archive-rounds.test.mjs` 4 项；真实归档只读：2,500 消息 / 2,763 块 / 374 轮，建索引约 283ms，查询 <1ms；`dynamics-eval --strict` 通过。
