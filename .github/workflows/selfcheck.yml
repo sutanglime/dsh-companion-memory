@@ -65,6 +65,7 @@ jobs:
           node tests/migration-backup.test.mjs
           node tests/archive-fixes.test.mjs
           node tests/archive-rounds.test.mjs
+          node tests/archive-sqlite.test.mjs
           node tests/style-profile.test.mjs
 
       - name: 表达风格原型自检（合成数据）
@@ -81,7 +82,7 @@ jobs:
 
       - name: 隐私闸：确认本地记忆数据未被跟踪
         run: |
-          if git ls-files | grep -E 'archive\.jsonl|records\.json|state\.json|style-profile\.json|node_modules'; then
+          if git ls-files | grep -E 'archive\.jsonl|archive-index\.sqlite|records\.json|state\.json|style-profile\.json|node_modules'; then
             echo "::error::归档或记忆数据不应进入版本库"
             exit 1
           fi

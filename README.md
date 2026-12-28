@@ -160,10 +160,33 @@
 - **按轮聚合**：同一 `session_id + turn` 的多条消息命中合并为一个交互轮（条目带 `round_id` / `turn`），避免用户一句 + 助手一串中间说明同时挤进结果；向量 RRF 同样按轮合并。底层 `entries` / `byId` 仍按消息存（向量同步、自动提炼、会话摘要不受影响）。
 - **增量与保鲜**：运行期新归档的轮次即时入索引；外部改动按文件大小每 60 秒检测一次后重建。
 - **上限保护**：超过 `maxEntries` 后退化为"先到的这些"，并在结果里如实标记 `degraded`。
-- **只放内存不落盘**：索引里含原文 token，落盘等于多一份隐私副本。
+- **默认只放内存**：内存索引里含原文 token；需要落盘时可选 SQLite FTS5 后端（见下）。
 
 实测（2026-12-28 本机 2,500 条消息 / 2,763 块 / 374 交互轮）：首次建索引约 280 ms，单次查询约 0–1 ms。
 词法检索的固有短板见下方「已知边界」。
+
+### 可选：SQLite FTS5 后端（P1-3，默认关闭）
+
+数据规模变大、不想把倒排表常驻内存时，可把块级 token 倒排（FTS5，`unicode61`）、chunk 正文、条目级 df 与 meta
+落到 `dataDir/archive-index.sqlite`（`archiveIndex.sqlite.path` 可覆盖路径）：
+
+```yaml
+archiveIndex:
+  sqlite:
+    enabled: true           # 默认 false（内存倒排）
+    path: ''                # 留空 = <dataDir>/archive-index.sqlite
+```
+
+- 检索口径与内存版完全一致（复用 `lib/archive-search.js`：块级 BM25、按轮聚合、当前状态重排、向量 RRF，含相同门控）；
+  消息级 `entries` / `byId` 仍载入内存，向量同步、自动提炼、会话摘要无需改动。
+- 重启后直接从 DB 载入（真实库 2,522 条载入约 17ms）；`ensureFresh` 首次立即按归档文件大小校验，变化时全量重建；
+  运行期新增轮次增量写入；旧 schema 自动清空重建。
+- 需要 Node 自带 `node:sqlite`（Node ≥22.13 / 24 可用）；动态加载失败时自动回退内存索引并告警。
+- 代价（本机只读对比 2,522 消息 / 2,824 块 / 375 轮）：首次构建约 692ms（内存版 354ms），单次查询 1–34ms（内存版 <1ms），
+  DB 约 15MB。7 组线索的 items / candidates / 分数 / 摘录 / 门控与内存版逐字段一致。
+- **隐私**：DB 含归档原文副本与 token，隐私级别等同 `archive.jsonl`；不要提交到版本库（`.gitignore` 与 CI 隐私闸已覆盖）
+  或放进公开备份。默认关闭。
+- 尚未接入 sqlite-vec 向量表：向量通道仍由 `VectorIndex` 二进制缓存 + RRF 提供。
 
 ## 语义向量通道（可选，v0.4.0 起）
 

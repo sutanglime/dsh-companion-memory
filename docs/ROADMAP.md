@@ -47,9 +47,9 @@
 - ✅ 已实现（2026-12-28，v0.8.0 后未发布）：归档原文仍按消息保存；`ArchiveIndex` 内部把长消息切块（段落/句/字符；`maxEntryTokens` 默认 600、`maxChunksPerEntry` 默认 40），BM25 按块打分、条目级 df/覆盖率（单块条目与旧公式一致）；同 `session+turn` 的命中按轮合并（items / candidates / 向量 RRF；条目带 `round_id` / `turn`）；摘录取命中块附近；消息级 `entries`/`byId` 保持兼容；新增 `tests/archive-rounds.test.mjs` 4 项。
 
 ### P1-3 存储升级
-- 内存倒排索引 1824 条约 28MB；50k 有上限保护但内存线性
-- 迁移到 SQLite FTS5 + 向量表（如 sqlite-vec）；增量更新；删除即时生效
-- 向量缓存与归档清理保持一致
+- ✅ **SQLite FTS5 后端（2026-12-28，v0.8.0 后未发布；可选，默认关闭）**：`lib/archive-index-sqlite.js` 实现 `SqliteArchiveIndex`（`node:sqlite` + FTS5 `unicode61`），块级 token 倒排 / chunk 正文 / 条目级 df / meta 落 `dataDir/archive-index.sqlite`（`archiveIndex.sqlite.enabled: true`，`path` 可覆盖）；复用 `lib/archive-search.js` 共享检索算法，与内存版同口径（块级 BM25、按轮聚合、向量 RRF、当前状态重排与门控）；消息级 `entries`/`byId` 仍载入内存以兼容向量同步、自动提炼与会话摘要；重启从 DB 载入（真实库 2,522 消息约 17ms），归档文件变化由 `ensureFresh` 检测后重建；旧 schema 自动清空重建；`node:sqlite` 不可用时动态加载失败并回退内存索引。真实归档只读对比：7 组线索结果与内存版逐字段一致、统计相同；首次构建 692ms（内存 354ms），DB ≈15MB（含原文副本，隐私等同 `archive.jsonl`，不入仓、CI 隐私闸含 `archive-index.sqlite`）。测试 `tests/archive-sqlite.test.mjs` 5 项（结果一致性、配置合并、按轮/向量/时间重排、持久化与刷新、clear/增量/上限/降级）。
+- ⏳ 尚未做：sqlite-vec 向量表（当前向量通道仍用 `VectorIndex` 二进制缓存 + RRF；`node:sqlite` 的 `loadExtension` 可用但本机未装 sqlite-vec 扩展）；完全去内存 entries（懒加载原文）与更大规模压测。
+- 归档内容被删除/重标后经 `refreshArchiveCaches` 立即重建（与向量缓存保持一致）；向量缓存本身仍由 `VectorIndex` 管理。
 
 ### P1-4 记忆体结构与模型（优先）
 
@@ -183,7 +183,7 @@
 | 记忆卡数 | 0 | 真实对话中自动积累 |
 | 全量向量构建 | ~15s / 1824 条 | 增量 < 100ms |
 
-**下一步（建议）**：先做 **P2-2 反馈闭环**（对 / 不对 / 不记得 → 阈值与门控校准）与只读管理界面；表达风格适配阶段二先行「场景规则」已加，待真机复测（技术/闲聊）与 A/B 盲评；随后推进 P1-2 归档按轮聚合 + 长消息分段、P0-2 脱敏评测进 CI 硬门限；P1-3 SQLite 存储升级与 P2-1 可插拔 embedding 视数据规模排期。P4-1 M2–M4 继续暂缓。
+**下一步（建议）**：P2-4 隐私与安全（脱敏/删除审计/静态加密与迁移策略）、P0-2 脱敏评测进 CI 硬门限、P2-1 可插拔 embedding；表达风格 A/B 盲评实际打分待做；SQLite 后端的 sqlite-vec 向量表与懒加载 entries 视数据规模推进。P4-1 M2–M4 继续暂缓。
 
 ---
 
@@ -222,3 +222,4 @@
 - ✅ **表达风格阶段三先行：few-shot 认可示例（2026-12-28，v0.8.0 后未发布）**：`memory_style` 新增 `add_example` / `remove_example`（≤3 条、每条 ≤80 字、可带来源备注，存 `fewShots`；`clear` 一并清空，`rebuild` 保留）；渲染时按预算追加「表达示例（用户认可）」（超出 240-token 预算则按行丢弃）；删除字段用 `exampleRemoved`（避开 purge 的数值 `removed`）；`tests/style-profile.test.mjs` 23 项、output-schema 31 项、selfcheck 75 项。
 - ✅ **P1-2 归档按轮聚合 + 长消息分段（2026-12-28，v0.8.0 后未发布）**：`ArchiveIndex` 内部按消息切块（`maxEntryTokens` 600 / `maxChunksPerEntry` 40；换行、句末、字符硬切），BM25 块级 tf + 条目级 df/覆盖率（单块条目与旧公式一致）；同 `session+turn` 命中在 BM25、candidates 与向量 RRF 中按轮合并（item 带 `round_id` / `turn`）；摘录取命中块附近；消息级 `entries`/`byId`、向量同步、自动提炼、会话摘要保持兼容；新增 `tests/archive-rounds.test.mjs` 4 项；真实归档只读：2,500 消息 / 2,763 块 / 374 轮，建索引约 283ms，查询 <1ms；`dynamics-eval --strict` 通过。
 - ✅ **P2-2 先行：只读管理看板（2026-12-28，v0.8.0 后未发布）**：新增 `lib/dashboard.js` + `memory_dashboard` 工具（一次汇总卡片/分层/预算、归档索引/向量、表达风格画像、反馈统计、体检与文字摘要；只读、不调模型）+ `scripts/memory-dashboard.mjs` 只读 CLI（`--style --vector --json`）；`tests/output-schema.test.mjs` 32 项（14 个 `memory_*` 工具）；真实库只读：7 卡、5,678 条归档、2,505 消息/2,768 块/374 轮、向量 2,312、风格段 147 tokens、healthy。
+- ✅ **P1-3 先行：SQLite FTS5 归档索引后端（2026-12-28，v0.8.0 后未发布；可选，默认关闭）**：`lib/archive-index-sqlite.js` + `lib/archive-search.js` 共享检索算法；`archiveIndex.sqlite.enabled` 开启后块级倒排/chunk/df 落 `dataDir/archive-index.sqlite`，消息级 entries/byId 保持内存兼容；`index.js` 按配置动态 import（不可用回退内存）并在清理时关闭 DB；真实归档只读对比内存版 7 组线索逐字段一致（2,522 消息 / 2,824 块 / 375 轮），重启载入 17ms、首次构建 692ms、DB ≈15MB；`.gitignore` 与 CI 隐私闸加入 `archive-index.sqlite`；`tests/archive-sqlite.test.mjs` 5 项；README/ROADMAP 与配置示例同步；sqlite-vec 向量表未接入（向量仍用 VectorIndex + RRF）。

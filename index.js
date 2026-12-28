@@ -47,7 +47,18 @@ export async function apply(ctx, config) {
     warn(ctx, `dsh-companion-memory: 读取表达风格画像失败，将按无画像处理：${error && error.message ? error.message : String(error)}`)
   }
 
-  const archiveIndex = new ArchiveIndex(resolved.archiveIndex)
+  let archiveIndex = new ArchiveIndex(resolved.archiveIndex)
+  if (resolved.archiveIndex.sqlite && resolved.archiveIndex.sqlite.enabled === true) {
+    try {
+      const { SqliteArchiveIndex } = await import('./lib/archive-index-sqlite.js')
+      archiveIndex = new SqliteArchiveIndex(resolved.archiveIndex, { dataDir })
+    } catch (error) {
+      warn(
+        ctx,
+        `dsh-companion-memory: SQLite 归档索引不可用，回退内存索引：${error && error.message ? error.message : String(error)}`,
+      )
+    }
+  }
   const vectorConfig = resolved.archiveIndex.vector
   const vectorIndex =
     resolved.archiveIndex.enabled && vectorConfig && vectorConfig.enabled ? new VectorIndex(vectorConfig, { dataDir }) : null
@@ -449,6 +460,7 @@ export async function apply(ctx, config) {
       void persist()
       void archiveQueue
       if (vectorIndex) void vectorIndex.close()
+      if (typeof archiveIndex.close === 'function') void archiveIndex.close()
     },
     'companion-memory: flush',
   )

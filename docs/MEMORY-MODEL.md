@@ -149,7 +149,8 @@
 - `tests/entity-index.test.mjs`：规范化、facets 提取、valid/superseded 过滤、最长匹配/整词边界、评分与召回（13 项）。
 - `tests/type-policy.test.mjs`：显式意图识别、boost 范围与同桶排序、无意图零影响、标签与纯度（15 项）。
 - `tests/memory-center.test.mjs`：作用域隔离与按作用域导入导出（11 项，P4-1 M1）。
-- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 32、migration-backup 11、archive-fixes 7、archive-rounds 4、style-profile 23 等模块测试）。
+- `tests/archive-sqlite.test.mjs`：SQLite FTS5 归档索引后端——与内存版检索结果/统计一致、`resolveConfig` 合并、按轮聚合与向量 RRF/当前状态重排、持久化载入/刷新、clear/增量/上限/降级（5 项，Node 无 `node:sqlite` 时自动跳过）。
+- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 32、migration-backup 11、archive-fixes 7、archive-rounds 4、archive-sqlite 5、style-profile 23 等模块测试）。
 - `dynamics-eval --strict` 仍通过（P1-1 冲突/时间逻辑不受模型字段影响）。
 
 ## 9. 后续（按优先级）

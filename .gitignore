@@ -16,6 +16,8 @@ Thumbs.db
 # ---------------------------------------------------------------------------
 companion-memory/
 archive.jsonl
+archive-index.sqlite
+archive-index.sqlite-*
 records.json
 state.json
 *.tmp
