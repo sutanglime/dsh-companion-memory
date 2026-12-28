@@ -1,6 +1,6 @@
 # 表达风格适配（语感记忆）设计草案
 
-> 状态：**阶段一 MVP 已实现（2026-12-27，未发布）**：配置 + 独立注入段 + `style-profile.json` + `memory_style` 工具 + 测试均已落地；**阶段二先行：场景规则已于 2026-12-27 加入（闲聊少格式 / 技术任务允许格式，待真机复测）**；反馈闭环、few-shot 待做。
+> 状态：**阶段一 MVP 已实现（2026-12-27，v0.8.0 发布 2026-12-28）**：配置 + 独立注入段 + `style-profile.json` + `memory_style` 工具 + 测试均已落地；**阶段二先行：场景规则已于 2026-12-27 加入（闲聊少格式 / 技术任务允许格式，已重启验证注入生效）**；反馈闭环、few-shot 待做。
 > 配置（`cordis.patch.yml`）：`styleProfile.enabled`（默认 `false`，唯一开关）、`styleProfile.minSamples`（默认 `50`）、`styleProfile.maxTokens`（默认 `240`，独立预算）。
 > 实现：[`lib/style-profile.js`](../lib/style-profile.js)（统计/偏好/渲染/存储/service，原型脚本与工具共用同一份实现）、[`lib/tools.js`](../lib/tools.js)（`memory_style`）、[`index.js`](../index.js)（注入与启停）。
 > 原型脚本：[`scripts/style-profile-proto.mjs`](../scripts/style-profile-proto.mjs)
@@ -217,7 +217,7 @@
 ## 11. 分阶段路线
 
 - **阶段 0（本次）**：设计草案 + 只读原型统计（✅ 2026-12-27）。
-- **阶段 1（MVP）**：✅ 已实现（2026-12-27，未发布）：配置 `styleProfile`（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 18 项、output-schema 28 项（12 工具）、原型脚本复用 lib；Token 基准不回归。待做：真机开/关验证与 A/B 盲评。
+- **阶段 1（MVP）**：✅ 已实现（2026-12-27，v0.8.0 发布 2026-12-28）：配置 `styleProfile`（默认关闭）、独立注入段、`style-profile.json`、`memory_style` 工具（show/rebuild/set/clear）、`tests/style-profile.test.mjs` 18 项、output-schema 28 项（12 工具）、原型脚本复用 lib；Token 基准不回归。待做：真机开/关验证与 A/B 盲评。
 - **阶段 2（先行部分已完成）**：✅ 场景规则（2026-12-27）：闲聊沿用偏好少用格式；排错、写代码、步骤说明等技术/任务型内容允许列表、小标题、加粗；由模型按内容自判，不增加分类调用。待做：显式场景判定/手动覆盖、反馈闭环（`memory_feedback` 风格反馈）、隐式信号、偏差校正、场景分桶评测。
 - **阶段 3**：认可示例 few-shot（用户确认、可删）、可选 LLM 提炼（默认关）。
 - **不做**：模型微调、声学/语音风格学习、模仿用户口癖、跨用户共享画像。
