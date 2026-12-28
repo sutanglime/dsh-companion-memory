@@ -1,7 +1,7 @@
 # 隐私与安全（P2-4）
 
 > 状态：敏感信息检测/脱敏、删除审计、体检隐私项、跨机迁移文档已实现（2026-12-28，v0.9.0 发布）；
-> **可选静态加密（AES-256-GCM，默认关闭）**也已实现（2026-12-28，v0.9.0 后未发布，见 §5 与 [ENCRYPTION.md](ENCRYPTION.md)）；
+> **可选静态加密（AES-256-GCM，默认关闭）**也已实现（2026-12-28，v0.10.0 发布，见 §5 与 [ENCRYPTION.md](ENCRYPTION.md)）；
 > 默认不启用时仍是本地明文，需要显式开启密钥与 `security.encryption.enabled: true`。
 > 相关：[ROADMAP.md](ROADMAP.md) P2-4、[MEMORY-MODEL.md](MEMORY-MODEL.md) §6 迁移备份、[STYLE-PROFILE.md](STYLE-PROFILE.md) 存储。
 

@@ -1,6 +1,6 @@
 # 静态加密（P2-4，可选）
 
-> 状态：**已实现（2026-12-28，v0.9.0 后未发布；默认关闭）**。AES-256-GCM 加密本地记忆文件；`tests/encryption.test.mjs` 10 项。
+> 状态：**已实现（2026-12-28，v0.10.0 发布；默认关闭）**。AES-256-GCM 加密本地记忆文件；`tests/encryption.test.mjs` 10 项。
 > 相关：[PRIVACY.md](PRIVACY.md) §5、[ROADMAP.md](ROADMAP.md) P2-4、[EMBEDDING.md](EMBEDDING.md) 存储后端。
 
 ## 开启方式

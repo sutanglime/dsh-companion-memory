@@ -311,10 +311,14 @@ vectors.sqlite 可选 SQLite 向量表（默认关闭，派生数据）
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
 
-## 开发中（未发布）
+## 版本更新（v0.10.0，2026-12-28）
+
+这一版在 v0.9.0 基础上新增**可选的 SQLite 向量表**与**可选的 AES-256-GCM 静态加密**（两者默认关闭），并补齐相应的文档、测试与隐私闸；v0.9.0 的全部内容见下方版本更新说明。
 
 - **P1-3 续：SQLite 向量表（可选，默认关闭）**：新增 `lib/vector-store-sqlite.js`（`vectors.sqlite` 中 `meta` + `vectors` 表，Float32 BLOB、事务整体替换、坏行/不完整返回 null）；`VectorIndex` 支持 `options.store` 存储后端（默认仍是二进制文件缓存），开启 `archiveIndex.vector.sqlite.enabled` 时由 `index.js` 动态加载并通过 `store` 使用 SQLite；首次切换自动迁移仍有效的旧二进制缓存（不重新 embedding），缓存指纹/维度校验/增量同步/删除回收行为与文件缓存一致；`stats()` 增加 `cacheBackend`；新增 `tests/vector-sqlite.test.mjs` 5 项。真实库只读迁移：2,312 条 512 维向量约 58ms、DB ≈9.8MB、重载 ≈34ms。尚未接入 sqlite-vec 原生扩展（当前 BLOB + JS 余弦）。`.gitignore` 与 CI 隐私闸加入 `vectors.sqlite`。
 - **P2-4 静态加密（可选，默认关闭）**：新增 `lib/encryption.js`（AES-256-GCM 信封 + `CME1` 二进制信封 + 密钥解析/环境变量/密钥文件）；`security.encryption` 配置（默认关闭，缺密钥/非法密钥 fail-closed）；`MemoryStore`（records/state/archive/迁移备份）、表达风格画像（含从加密归档 rebuild）、审计日志、向量二进制缓存、归档重标全部接入加密；启用时自动将旧明文 records/state/archive/style/audit 行/明文向量缓存迁移为加密文件；加密开启时跳过明文 SQLite 后端并回退内存索引/文件缓存（旧 SQLite 文件需手动删除）；`memory_dashboard` CLI 支持 `--key-env/--key-file`；新增 [docs/ENCRYPTION.md](docs/ENCRYPTION.md)；`tests/encryption.test.mjs` 10 项。未实现自动回明文/密钥轮换工具；soul 导出文件不自动加密。
+
+- **测试与 CI**：`npm test` 全绿（新增 vector-sqlite 5、encryption 10；含 selfcheck 75、output-schema 32 项/14 工具、style-profile 23、archive-rounds 4、archive-sqlite 5、privacy-audit 9、vector-index 9、checkup 17、card-gating 38、migration-backup 11、archive-fixes 7 等）、`eval/dynamics-eval.mjs --strict` PASSED、缓存审计与 Token 基准正常、隐私词扫描无命中。
 
 ## 版本更新（v0.9.0，2026-12-28）
 
