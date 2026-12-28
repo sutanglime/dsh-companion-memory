@@ -695,7 +695,7 @@ await check('自动提炼：collectUnprocessed 按 watermark 过滤并限量', (
   assert.deepEqual(collectUnprocessed(entries, { a: 1 }, 1).map((e) => e.id), ['b#5'])
 })
 await check('自动提炼：parseExtractedCards 解析并清洗字段', () => {
-  const text = '说明\\n```json\\n[{"summary":"市民喜欢米饭","source_excerpt":"我喜欢米饭","source_id":"a#2","types":["preference","bogus"],"fact_key":"user.likes.rice","topic_id":"food","people":["小明"]},{"summary":""}]\\n```'
+  const text = '说明\\n```json\\n[{"summary":"市民喜欢米饭","source_excerpt":"我喜欢米饭","source_id":"a#2","types":["preference","bogus"],"fact_key":"user.likes.rice","topic_id":"food","people":["小明"],"confidence":0.8,"importance":1.2},{"summary":""}]\\n```'
   const cards = parseExtractedCards(text, 8)
   assert.equal(cards.length, 1)
   assert.equal(cards[0].summary, '市民喜欢米饭')
@@ -703,6 +703,8 @@ await check('自动提炼：parseExtractedCards 解析并清洗字段', () => {
   assert.equal(cards[0].fact_key, 'user.likes.rice')
   assert.equal(cards[0].topic_id, 'food')
   assert.equal(cards[0].people[0], '小明')
+  assert.equal(cards[0].confidence, 0.8)
+  assert.equal(cards[0].importance, 1, '超出 1 的 importance 应夹取到 1')
   assert.deepEqual(parseExtractedCards('没有卡片', 8), [])
 })
 await check('自动提炼：validateExtractedCards 只保留出处可核验的卡片', () => {
@@ -742,6 +744,11 @@ await check('自动提炼：buildExtractionRecord 生成带来源与 facets 的�
   assert.equal(rec.facets.occurred_time.precision, 'day')
   assert.equal(typeof rec.heat, 'number')
   assert.equal(rec.origin, 'auto-extract')
+  assert.equal(rec.confidence, 0.6, '模型未给 confidence 时用保守默认 0.6')
+  assert.equal(rec.importance, 0.5, '模型未给 importance 时用默认 0.5')
+  const scored = buildExtractionRecord(store, { ...card, confidence: 0.9, importance: 0.3 }, source, config, Date.now())
+  assert.equal(scored.confidence, 0.9)
+  assert.equal(scored.importance, 0.3)
 })
 
 await check('自动提炼：runExtraction 走通 LLM → 记忆卡 → watermark', async () => {

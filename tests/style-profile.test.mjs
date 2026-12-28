@@ -26,6 +26,7 @@ import {
   normalizeProfile,
   renderStyleSection,
   saveStyleProfile,
+  shouldRefreshStyleProfile,
   styleProfilePath,
   suggestPreferences,
 } from '../lib/style-profile.js'
@@ -293,6 +294,23 @@ await test('场景规则：有格式约束时出现，偏好全 allow 时不出�
   const withoutRule = renderStyleSection(allowed, { enabled: true, minSamples: 10 })
   assert.equal(withoutRule.text.includes('场景规则'), false, '偏好已全部允许格式时不需要场景例外')
   assert.ok(withoutRule.tokens <= 240)
+})
+
+await test('shouldRefreshStyleProfile：启用+已有画像，条数到阈值或画像过期才重算', async () => {
+  const t0 = Date.parse(ISO)
+  const fresh = { updatedAt: ISO, samples: { userMessages: 1, assistantMessages: 1 } }
+  const cfg = { enabled: true, rebuildEveryTurns: 50, refreshIntervalHours: 24 }
+  assert.equal(shouldRefreshStyleProfile(null, cfg, { turnsSinceRebuild: 100, now: t0 }), false, '无画像（如 clear 后）不自动重建')
+  assert.equal(shouldRefreshStyleProfile(fresh, { ...cfg, enabled: false }, { turnsSinceRebuild: 100, now: t0 }), false)
+  assert.equal(shouldRefreshStyleProfile(fresh, cfg, { turnsSinceRebuild: 49, now: t0 }), false)
+  assert.equal(shouldRefreshStyleProfile(fresh, cfg, { turnsSinceRebuild: 50, now: t0 }), true)
+  assert.equal(shouldRefreshStyleProfile(fresh, cfg, { turnsSinceRebuild: 0, now: t0 + 23 * 3600 * 1000 }), false)
+  assert.equal(shouldRefreshStyleProfile(fresh, cfg, { turnsSinceRebuild: 0, now: t0 + 24 * 3600 * 1000 }), true)
+  assert.equal(
+    shouldRefreshStyleProfile(fresh, { ...cfg, rebuildEveryTurns: 0, refreshIntervalHours: 0 }, { turnsSinceRebuild: 999, now: t0 + 100 * 3600 * 1000 }),
+    false,
+    '两个触发都关闭时不重算',
+  )
 })
 
 // ---------------------------------------------------------------------------

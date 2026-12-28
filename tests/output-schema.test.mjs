@@ -24,6 +24,7 @@ import { resolveConfig } from '../lib/engine.js'
 import { MemoryStore } from '../lib/store.js'
 import { createStyleProfileService } from '../lib/style-profile.js'
 import { registerMemoryTools } from '../lib/tools.js'
+import { VectorIndex } from '../lib/vector-index.js'
 
 const ISO = '2026-12-20T10:00:00.000Z'
 
@@ -209,7 +210,7 @@ async function createHarness(root, options = {}) {
     recallState,
     archive: archiveApi,
     archiveIndex,
-    vectorIndex: null,
+    vectorIndex: options.vectorIndex ?? null,
     extract: typeof options.extract === 'function' ? options.extract : null,
     style: styleService,
   })
@@ -1049,6 +1050,23 @@ await test('memory_style：未接入错误、show/rebuild/set/clear 输出均符
     const afterClear = await call(harness, 'memory_style', { action: 'show' }, 'memory_style(clear 后 show)')
     assert.equal(Object.hasOwn(afterClear, 'profile'), false)
     assert.equal(afterClear.section, '')
+  })
+})
+
+await test('memory_status：先加载向量缓存再统计，不会把已缓存向量显示成 0', async () => {
+  await withTemp(async (root) => {
+    const cacheDir = path.join(root, 'vec-cache')
+    const writer = new VectorIndex({ model: 'test-model' }, { dataDir: cacheDir })
+    writer.vectors.set('e1', new Float32Array([1, 0, 0, 0]))
+    writer.dim = 4
+    await writer.save()
+    const fresh = new VectorIndex({ model: 'test-model' }, { dataDir: cacheDir })
+    const harness = await createHarness(root, { vectorIndex: fresh })
+    const result = await call(harness, 'memory_status', {}, 'memory_status(向量缓存未预加载)')
+    assert.equal(result.ok, true)
+    assert.equal(result.vector.vectors, 1)
+    assert.equal(result.vector.dim, 4)
+    assert.equal(fresh.loaded, true)
   })
 })
 

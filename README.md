@@ -232,6 +232,10 @@ archive.jsonl  原文归档（追加写）
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
 
+## 开发中（未发布）
+
+- **状态与画像自动刷新小修（2026-12-28，v0.8.0 后）**：`memory_status` 查向量状态前先加载磁盘缓存（重启后不再误显示 `vectors: 0 / dim: null`）；表达风格画像在归档新增达到 `styleProfile.rebuildEveryTurns`（默认 50 条）或画像超过 `refreshIntervalHours`（默认 24h）后随下一次归档后台重算（`clear` 后不自动复活）；自动提炼卡新增 `confidence` / `importance`（提示词要求模型给 0-1；缺失时默认 0.6 / 0.5，越界夹取）。`tests/style-profile.test.mjs` 19 项、output-schema 29 项、selfcheck 75 项。
+
 ## 版本更新（v0.8.0，2026-12-28）
 
 这一版新增**表达风格适配（语感记忆）**：opt-in 地从归档统计用户/助手表达特征，生成独立预算的风格段注入，让闲聊少一点「八股味」，技术任务仍保留可读的格式。

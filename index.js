@@ -12,7 +12,7 @@ import { buildSnapshot, estimateTokens, lifecyclePass, resolveConfig } from './l
 import { buildRecap, isQuietTime, isRecapDue, resolveRecapOptions } from './lib/growth-recap.js'
 import { CONTEXT_ORDER, POLICY_SECTION_NAME, SNAPSHOT_CONTEXT_NAME, STYLE_CONTEXT_NAME, SECTION_ORDER, policyText, renderSnapshotText } from './lib/render.js'
 import { MemoryStore, resolveDataDir } from './lib/store.js'
-import { createStyleProfileService, renderStyleSection } from './lib/style-profile.js'
+import { createStyleProfileService, renderStyleSection, shouldRefreshStyleProfile } from './lib/style-profile.js'
 import { registerMemoryTools } from './lib/tools.js'
 import { runExtraction } from './lib/extract.js'
 
@@ -54,6 +54,8 @@ export async function apply(ctx, config) {
   const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
   let lastLifecycleAt = 0
   let persistQueue = Promise.resolve()
+  let styleTurnsSinceRebuild = 0
+  let styleRefreshing = false
 
   /**
    * 召回缓存必须在渲染前对齐当前存储：删除、更正（supersede）或外部改动
@@ -104,10 +106,32 @@ export async function apply(ctx, config) {
     if (styleService.current() || resolved.styleProfile.enabled === true) {
       try {
         await styleService.rebuild()
+        styleTurnsSinceRebuild = 0
       } catch (error) {
         warn(ctx, `dsh-companion-memory: 重算表达风格画像失败：${error && error.message ? error.message : String(error)}`)
       }
     }
+  }
+
+  /** 归档增长到阈值或画像过期时，后台重算表达风格画像（启用且已有画像；clear 后不自动复活）。 */
+  const maybeRefreshStyleProfile = () => {
+    if (styleRefreshing) return
+    if (
+      !shouldRefreshStyleProfile(styleService.current(), resolved.styleProfile, {
+        turnsSinceRebuild: styleTurnsSinceRebuild,
+        now: Date.now(),
+      })
+    ) {
+      return
+    }
+    styleRefreshing = true
+    styleTurnsSinceRebuild = 0
+    void styleService
+      .rebuild()
+      .catch((error) => warn(ctx, `dsh-companion-memory: 表达风格画像自动重算失败：${error && error.message ? error.message : String(error)}`))
+      .finally(() => {
+        styleRefreshing = false
+      })
   }
 
   const runLifecycle = (force) => {
@@ -166,6 +190,8 @@ export async function apply(ctx, config) {
         store.state.archive_watermarks = { ...(store.state.archive_watermarks ?? {}), [entry.session_id]: entry.seq }
         await store.saveState()
         archiveIndex.addEntry(entry)
+        styleTurnsSinceRebuild += 1
+        maybeRefreshStyleProfile()
         maybeExtract(false)
         return entry
       })
@@ -229,6 +255,10 @@ export async function apply(ctx, config) {
       }
     }
     await store.saveState()
+    if (archived > 0) {
+      styleTurnsSinceRebuild += archived
+      maybeRefreshStyleProfile()
+    }
     maybeExtract(false)
     return { ok: true, sessionsScanned: records.length, sessionsArchived, turnsArchived: archived, unreadableSessions: unreadable }
   }

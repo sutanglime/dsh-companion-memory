@@ -37,7 +37,7 @@
 | 关联与扩展 | `links`、`extensions` | `links` 是 A-MEM 式双向关联（已知 id）；`extensions` 是预留的 JSON 对象命名空间 |
 
 **可选分数字段（v2 内扩展，尚未进入排序公式）**：
-- `confidence`、`importance`：0..1 的有限数；缺失时不添加，旧记录不膨胀；
+- `confidence`、`importance`：0..1 的有限数；缺失时不添加，旧记录不膨胀；自动提炼卡由模型给出 0-1 分值（提示词已要求），模型未给出时补保守默认 `0.6` / `0.5`，越界夹取；
 - `normalizeRecord` 对越界数夹取到 0..1，对非数字/NaN/Infinity 删除字段（宽容加载，避免坏数据崩溃）；
 - 灵魂 `validateSoul` 遇到存在的非法分值会抛 `SoulError('BAD_RECORD')`（严格导入）；导入/导出保留有效值；
 - 当前仅写入/导出/展示，不参与热度或召回打分，留给 P2-2 反馈校准使用；自动提炼暂不产出这两个字段。
@@ -136,7 +136,7 @@
 | 未来能力 | 预留位置 | 约定 |
 |---|---|---|
 | 教导模式（原则/正反例/回滚） | 独立 `teaching` 表/文件 + 作用域；记录可带 `extensions.teachingRefs` | 不改普通记忆卡语义，不删历史 |
-| 置信度 / 重要性 / 来源权重 | 记录可选字段 `confidence` / `importance`（已加，尚未进入公式） | 先加可选字段并给默认值，再进入召回公式 |
+| 置信度 / 重要性 / 来源权重 | 记录可选字段 `confidence` / `importance`（已加；自动提炼卡有默认值 0.6 / 0.5；尚未进入公式） | 先加可选字段并给默认值，再进入召回公式 |
 | 实体索引（人/地/物/话题） | `lib/entity-index.js` 从 facets 派生（已加基础版） | facets 是事实源，索引可重建 |
 | 跨作用域共享（shared） | `MemoryCenter` + 授权/审计；记录可带 `extensions.sharedFrom` | 默认拒绝，显式授权，逐条可撤回 |
 | 外部归档/多模态引用 | `extensions.refs` 存 URI/哈希/位置 | 不在卡片正文存二进制；可重建 |
@@ -148,7 +148,7 @@
 - `tests/entity-index.test.mjs`：规范化、facets 提取、valid/superseded 过滤、最长匹配/整词边界、评分与召回（13 项）。
 - `tests/type-policy.test.mjs`：显式意图识别、boost 范围与同桶排序、无意图零影响、标签与纯度（15 项）。
 - `tests/memory-center.test.mjs`：作用域隔离与按作用域导入导出（11 项，P4-1 M1）。
-- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 28、migration-backup 11、archive-fixes 7、style-profile 18 等模块测试）。
+- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 29、migration-backup 11、archive-fixes 7、style-profile 19 等模块测试）。
 - `dynamics-eval --strict` 仍通过（P1-1 冲突/时间逻辑不受模型字段影响）。
 
 ## 9. 后续（按优先级）
