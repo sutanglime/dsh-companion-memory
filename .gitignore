@@ -18,6 +18,8 @@ companion-memory/
 archive.jsonl
 archive-index.sqlite
 archive-index.sqlite-*
+vectors.sqlite
+vectors.sqlite-*
 audit.jsonl
 records.json
 state.json

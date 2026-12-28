@@ -186,7 +186,28 @@ archiveIndex:
   DB 约 15MB。7 组线索的 items / candidates / 分数 / 摘录 / 门控与内存版逐字段一致。
 - **隐私**：DB 含归档原文副本与 token，隐私级别等同 `archive.jsonl`；不要提交到版本库（`.gitignore` 与 CI 隐私闸已覆盖）
   或放进公开备份。默认关闭。
-- 尚未接入 sqlite-vec 向量表：向量通道仍由 `VectorIndex` 二进制缓存 + RRF 提供。
+- 尚未接入 sqlite-vec 原生扩展：归档索引的向量仍在下面「SQLite 向量表」里可选落 SQLite，检索仍复用同一套向量 RRF。
+
+### 可选：SQLite 向量表（P1-3 续，默认关闭）
+
+向量默认落 `dataDir/vectors-<model>.bin`（二进制缓存）。想统一进 SQLite 时，可开启**可移植的 SQLite 向量表**
+（独立文件 `dataDir/vectors.sqlite`，不依赖 sqlite-vec 原生扩展；`vectors(entry_id, dim, vec BLOB)` 存 Float32，余弦仍由 JS 计算）：
+
+```yaml
+archiveIndex:
+  vector:
+    enabled: true
+    sqlite:
+      enabled: true          # 默认 false（二进制文件缓存）
+      path: ''               # 留空 = <dataDir>/vectors.sqlite
+```
+
+- 与文件缓存共用同一套指纹失效 / 维度校验 / 增量同步 / 删除回收逻辑（`VectorIndex` 的 `store` 存储后端）；模型切换、`provider` / HTTP `endpoint` / `maxChars` 变化仍会失效重建。
+- **首次切换自动迁移**：开启时若发现有效的旧二进制缓存，会自动写入 SQLite 并沿用，不重新 embedding；之后重开从 SQLite 载入。
+- 实测（本机只读、临时 DB）：2,312 条 512 维向量迁移/写入约 58ms、DB 约 9.8MB、重载约 34ms；向量统计带 `cacheBackend: sqlite`（`memory_status` / `memory_dashboard`）。
+- 需要 Node 自带 `node:sqlite`（同归档 SQLite 后端）；动态加载失败自动回退二进制缓存并告警。
+- **隐私**：向量是派生数据但能反映语义，`vectors.sqlite` 与 `vectors-*.bin` 一样不进版本库（`.gitignore` / CI 隐私闸）。
+- 尚未接入 sqlite-vec 原生扩展：当前是可移植 BLOB 表 + JS 余弦；将来可通过替换 `VectorIndex.store` 接入扩展而保持上层不变。
 
 ## 语义向量通道（可选，v0.4.0 起）
 
@@ -258,6 +279,7 @@ style-profile.json  表达风格画像（启用后才有）
 audit.jsonl    删除/导出审计（只含动作、时间、条数等元数据）
 vectors-*.bin  向量缓存（启用向量通道后，可从归档重建）
 archive-index.sqlite  可选 SQLite FTS5 归档索引（默认关闭，含原文副本）
+vectors.sqlite 可选 SQLite 向量表（默认关闭，派生数据）
 ```
 
 ## 隐私与安全（P2-4）
@@ -286,6 +308,10 @@ archive-index.sqlite  可选 SQLite FTS5 归档索引（默认关闭，含原文
   不要把 `$DSH_HOME/companion-memory/` 一起打包发出去。插件是代码，记忆是隐私。
 - 本插件是 DSH 专用：依赖 `ctx.tools` / `ctx.systemPrompt` / `session/event` / `ctx.sessionQuery`。
 - 代码与提示词为 MIT（见 `LICENSE`）；设计思路出处见本文件开头的说明。
+
+## 开发中（未发布）
+
+- **P1-3 续：SQLite 向量表（可选，默认关闭）**：新增 `lib/vector-store-sqlite.js`（`vectors.sqlite` 中 `meta` + `vectors` 表，Float32 BLOB、事务整体替换、坏行/不完整返回 null）；`VectorIndex` 支持 `options.store` 存储后端（默认仍是二进制文件缓存），开启 `archiveIndex.vector.sqlite.enabled` 时由 `index.js` 动态加载并通过 `store` 使用 SQLite；首次切换自动迁移仍有效的旧二进制缓存（不重新 embedding），缓存指纹/维度校验/增量同步/删除回收行为与文件缓存一致；`stats()` 增加 `cacheBackend`；新增 `tests/vector-sqlite.test.mjs` 5 项。真实库只读迁移：2,312 条 512 维向量约 58ms、DB ≈9.8MB、重载 ≈34ms。尚未接入 sqlite-vec 原生扩展（当前 BLOB + JS 余弦）。`.gitignore` 与 CI 隐私闸加入 `vectors.sqlite`。
 
 ## 版本更新（v0.9.0，2026-12-28）
 

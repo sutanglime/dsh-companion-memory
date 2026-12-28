@@ -152,7 +152,8 @@
 - `tests/archive-sqlite.test.mjs`：SQLite FTS5 归档索引后端——与内存版检索结果/统计一致、`resolveConfig` 合并、按轮聚合与向量 RRF/当前状态重排、持久化载入/刷新、clear/增量/上限/降级（5 项，Node 无 `node:sqlite` 时自动跳过）。
 - `tests/privacy-audit.test.mjs`：敏感信息检测/脱敏与不误报、体检 `sensitive_data` 不回显原值、审计白名单与坏行、工具层 delete/purge/style clear/export(redact) 审计、看板审计汇总（9 项）。
 - `tests/vector-index.test.mjs`（P2-1）：缓存指纹与失效（model/provider/endpoint/maxChars）、旧缓存兼容、增量/删除同步、维度/空向量整体校验、HttpEmbedder 分批/鉴权/超时/错误（9 项）。
-- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 32、vector-index 9、migration-backup 11、archive-fixes 7、archive-rounds 4、archive-sqlite 5、privacy-audit 9、style-profile 23、dynamics-eval --strict 等模块测试）。
+- `tests/vector-sqlite.test.mjs`（P1-3 续）：SQLite 向量表 Float32 BLOB 往返/替换/重开、`VectorIndex` 增量与删除同步、指纹失效与维度失败不污染 DB、首次切换自动迁移旧二进制缓存、`resolveConfig` 合并（5 项，Node 无 `node:sqlite` 自动跳过）。
+- `selfcheck.mjs`：模型迁移 + store 升级 + 类型/实体/工具/体检/回顾集成固定用例（当前 75 项）；`npm test` 全过（另含 checkup 17、injection-cache 33、growth-recap 18、card-gating 38、output-schema 32、vector-index 9、vector-sqlite 5、migration-backup 11、archive-fixes 7、archive-rounds 4、archive-sqlite 5、privacy-audit 9、style-profile 23、dynamics-eval --strict 等模块测试）。
 - `dynamics-eval --strict` 仍通过（P1-1 冲突/时间逻辑不受模型字段影响）。
 
 ## 9. 后续（按优先级）

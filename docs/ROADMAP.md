@@ -48,7 +48,8 @@
 
 ### P1-3 存储升级
 - ✅ **SQLite FTS5 后端（2026-12-28，v0.9.0 发布；可选，默认关闭）**：`lib/archive-index-sqlite.js` 实现 `SqliteArchiveIndex`（`node:sqlite` + FTS5 `unicode61`），块级 token 倒排 / chunk 正文 / 条目级 df / meta 落 `dataDir/archive-index.sqlite`（`archiveIndex.sqlite.enabled: true`，`path` 可覆盖）；复用 `lib/archive-search.js` 共享检索算法，与内存版同口径（块级 BM25、按轮聚合、向量 RRF、当前状态重排与门控）；消息级 `entries`/`byId` 仍载入内存以兼容向量同步、自动提炼与会话摘要；重启从 DB 载入（真实库 2,522 消息约 17ms），归档文件变化由 `ensureFresh` 检测后重建；旧 schema 自动清空重建；`node:sqlite` 不可用时动态加载失败并回退内存索引。真实归档只读对比：7 组线索结果与内存版逐字段一致、统计相同；首次构建 692ms（内存 354ms），DB ≈15MB（含原文副本，隐私等同 `archive.jsonl`，不入仓、CI 隐私闸含 `archive-index.sqlite`）。测试 `tests/archive-sqlite.test.mjs` 5 项（结果一致性、配置合并、按轮/向量/时间重排、持久化与刷新、clear/增量/上限/降级）。
-- ⏳ 尚未做：sqlite-vec 向量表（当前向量通道仍用 `VectorIndex` 二进制缓存 + RRF；`node:sqlite` 的 `loadExtension` 可用但本机未装 sqlite-vec 扩展）；完全去内存 entries（懒加载原文）与更大规模压测。
+- ✅ **SQLite 向量表（2026-12-28，v0.9.0 后未发布；可选，默认关闭）**：新增 `lib/vector-store-sqlite.js`（`dataDir/vectors.sqlite`，`meta` + `vectors(entry_id, dim, vec BLOB)` 表，Float32 BLOB、事务整体替换、坏数据返回 null）；`VectorIndex` 支持 `options.store` 存储后端（默认仍是二进制文件缓存），`archiveIndex.vector.sqlite.enabled: true` 时由 `index.js` 动态加载；缓存指纹/维度校验/增量同步/删除回收/失败原子性与文件缓存一致，`stats()` 增加 `cacheBackend`；**首次切换自动迁移仍有效的旧二进制缓存**（不重新 embedding）；`node:sqlite` 不可用时回退二进制缓存。真实库只读迁移：2,312 条 512 维向量约 58ms、DB ≈9.8MB、重载 ≈34ms。测试 `tests/vector-sqlite.test.mjs` 5 项；`.gitignore` 与 CI 隐私闸加入 `vectors.sqlite`。
+- ⏳ 尚未做：sqlite-vec **原生扩展**适配（当前用可移植 BLOB 表 + JS 余弦；`node:sqlite` 的 `loadExtension` 可用但本机未装 sqlite-vec 扩展，将来可替换 `VectorIndex.store`）；完全去内存 entries（懒加载原文）与更大规模压测。
 - 归档内容被删除/重标后经 `refreshArchiveCaches` 立即重建（与向量缓存保持一致）；向量缓存本身仍由 `VectorIndex` 管理。
 
 ### P1-4 记忆体结构与模型（优先）
@@ -183,7 +184,7 @@
 | 记忆卡数 | 0 | 真实对话中自动积累 |
 | 全量向量构建 | ~15s / 1824 条 | 增量 < 100ms |
 
-**下一步（建议）**：P2-4 隐私与安全（脱敏/删除审计/静态加密与迁移策略）、P0-2 脱敏评测进 CI 硬门限、P2-1 可插拔 embedding；表达风格 A/B 盲评实际打分待做；SQLite 后端的 sqlite-vec 向量表与懒加载 entries 视数据规模推进。P4-1 M2–M4 继续暂缓。
+**下一步（建议）**：P2-4 静态加密（脱敏/删除审计/迁移策略已先行）、真实语料脱敏评测进 CI（合成评测硬门限已进）、表达风格 A/B 盲评实际打分（需人工）；sqlite-vec 原生扩展适配与懒加载 entries 视数据规模推进。P4-1 M2–M4 继续暂缓。
 
 ---
 
@@ -226,3 +227,4 @@
 - ✅ **P2-1 可插拔 embedding 与升级（2026-12-28，v0.9.0 发布）**：`lib/embedder.js` HttpEmbedder 分批/超时/鉴权/数量与空向量校验；`lib/vector-index.js` 缓存指纹（model/provider/endpoint/maxChars 失效，queryPrefix 不影响）、无指纹旧缓存兼容（python 沿用 / http 重建）、sync/queryVector 维度与空向量校验；`tests/vector-index.test.mjs` 9 项并接入 npm test/CI；新增 `docs/EMBEDDING.md`；未做更大模型横向基准与多语言长文评测。
 - ✅ **P0-2 合成评测硬门限进 CI（2026-12-28，v0.9.0 发布）**：`eval/dynamics-eval.mjs --strict` 接入 npm test 与 CI（合成 fixtures；真实快照仅本地诊断）；真实语料脱敏评测与更大规模回归仍待用户参与。
 - ✅ **P2-3 与 dsh-world 边界文档（2026-12-28，v0.9.0 发布）**：新增 `docs/DSH-WORLD.md`（隔离、风险、分工建议、互通边界；不做自动互通/适配器）。
+- ✅ **P1-3 续：SQLite 向量表（2026-12-28，v0.9.0 后未发布；可选，默认关闭）**：`lib/vector-store-sqlite.js`（`vectors.sqlite`：`meta` + `vectors` BLOB 表）+ `VectorIndex` 的 `options.store` 存储后端 + `engine.js` 的 `archiveIndex.vector.sqlite` 配置（默认关闭）；`index.js` 动态加载（不可用回退文件缓存）；首次切换自动迁移旧二进制缓存；真实库只读迁移 2,312 条 512 维约 58ms、DB ≈9.8MB、重载 ≈34ms；`tests/vector-sqlite.test.mjs` 5 项；`.gitignore`/CI 隐私闸加入 `vectors.sqlite`；README/EMBEDDING/PRIVACY 同步；sqlite-vec 原生扩展未接入。

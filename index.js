@@ -60,8 +60,29 @@ export async function apply(ctx, config) {
     }
   }
   const vectorConfig = resolved.archiveIndex.vector
+  let vectorStore = null
+  if (
+    resolved.archiveIndex.enabled &&
+    vectorConfig &&
+    vectorConfig.enabled &&
+    vectorConfig.sqlite &&
+    vectorConfig.sqlite.enabled === true
+  ) {
+    try {
+      const { SqliteVectorStore } = await import('./lib/vector-store-sqlite.js')
+      vectorStore = new SqliteVectorStore({ dataDir, path: vectorConfig.sqlite.path })
+    } catch (error) {
+      warn(
+        ctx,
+        `dsh-companion-memory: SQLite 向量表不可用，回退二进制向量缓存：${error && error.message ? error.message : String(error)}`,
+      )
+      vectorStore = null
+    }
+  }
   const vectorIndex =
-    resolved.archiveIndex.enabled && vectorConfig && vectorConfig.enabled ? new VectorIndex(vectorConfig, { dataDir }) : null
+    resolved.archiveIndex.enabled && vectorConfig && vectorConfig.enabled
+      ? new VectorIndex(vectorConfig, { dataDir, store: vectorStore || undefined })
+      : null
   const recallState = { at: 0, cue: '', status: 'not_run', tokens: 0, degraded: null, items: [] }
   let lastLifecycleAt = 0
   let persistQueue = Promise.resolve()

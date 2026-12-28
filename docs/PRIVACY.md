@@ -15,6 +15,7 @@
 | `archive.jsonl` | 对话原文归档（用户与助手可见正文） | 最敏感 |
 | `style-profile.json` | 表达风格画像（聚合统计、偏好、反馈枚举、few-shot 示例文本） | 含少量原文 |
 | `vectors-*.bin` | 向量缓存（派生数据，可由归档重建） | 派生，可读出语义 |
+| `vectors.sqlite` | 可选 SQLite 向量表（派生数据，可由归档重建） | 派生，可读出语义 |
 | `archive-index.sqlite` | 可选 SQLite FTS5 后端（含原文副本、chunk、token） | 等同 `archive.jsonl` |
 | `audit.jsonl` | 删除/导出等审计（只含动作、时间、条数等元数据） | 低（仍不入仓） |
 | `records.pre-v2.bak.json` 等 | 迁移前备份 | 私密 |
@@ -22,7 +23,7 @@
 插件本身不主动上传这些文件；但 `memory_recall` / `memory_status` / `memory_export` 等工具返回的内容会进入
 当前对话与模型请求，这是正常使用所必需的隐私边界。**不要把 dataDir 或插件目录打包发出去**；仓库的
 `.gitignore` 与 CI 隐私闸覆盖了 `archive.jsonl`、`records.json`、`state.json`、`style-profile.json`、
-`archive-index.sqlite`、`audit.jsonl` 与 `node_modules`。
+`archive-index.sqlite`、`vectors.sqlite`、`audit.jsonl` 与 `node_modules`。
 
 ## 2. 默认本地 embedding
 
@@ -110,7 +111,7 @@
 | 记忆卡 + 连续性（灵魂） | `memory_export` → `memory_import` | merge 保留本机同 id；replace 需 `confirm:true` + `reason`，会替换记忆卡与连续性 |
 | 对话原文归档 | 手动复制 `archive.jsonl`（停插件后） | `memory_export` 明确**不含**归档；`memory_import` 不清空目标归档 |
 | 表达风格画像 | 可选复制 `style-profile.json` | 派生自归档的聚合数据；不复制则在新机 `memory_style rebuild` 重算 |
-| 向量缓存 | 建议不复制 | 由 `VectorIndex` 按需重建；模型或路径变化时自动失效 |
+| 向量缓存 | 建议不复制 | `vectors-*.bin` / 可选 `vectors.sqlite` 均由 `VectorIndex` 按需重建；模型或路径变化时自动失效 |
 | SQLite 索引 | 建议不复制 | 删除后首次召回自动重建；或由 `ensureFresh` 检测归档大小后重建 |
 | 审计日志 | 可选复制 `audit.jsonl` | 仅元数据，追加写；不复制不影响功能 |
 
@@ -124,7 +125,7 @@
 4. 启动后运行 `memory_dashboard` / `memory_status` 核对卡片数、归档条数、索引与向量；向量/SQLite 索引首次召回会自动重建；
 5. 作用域隔离：绑定作用域的 `MemoryCenter`（群/共享/人格）按作用域目录隔离，跨作用域迁移需显式 scope 文档，默认拒绝未带 scope 的旧文档导入非 private 作用域。
 
-**不要做**：直接拷贝 `records.json` 覆盖新机文件（跨版本可能跳过迁移/备份）；只拷 `vectors-*.bin` 或
+**不要做**：直接拷贝 `records.json` 覆盖新机文件（跨版本可能跳过迁移/备份）；只拷 `vectors-*.bin` / `vectors.sqlite` 或
 `archive-index.sqlite` 而不拷归档；在公开渠道分享未脱敏的 soul 或归档副本。
 
 ## 7. 测试与回归
@@ -134,5 +135,5 @@
   看板审计汇总。
 - 既有回归：`npm test`（selfcheck 75、checkup 17、output-schema 32、archive-sqlite 5、style-profile 23 等）、
   `eval/dynamics-eval.mjs --strict`、`scripts/cache-audit.mjs`、`scripts/token-benchmark.mjs`。
-- CI 隐私闸：`git ls-files` 不得包含 `archive.jsonl` / `archive-index.sqlite` / `records.json` / `state.json` /
-  `style-profile.json` / `audit.jsonl` / `node_modules`。
+- CI 隐私闸：`git ls-files` 不得包含 `archive.jsonl` / `archive-index.sqlite` / `vectors.sqlite` / `records.json` /
+  `state.json` / `style-profile.json` / `audit.jsonl` / `node_modules`。

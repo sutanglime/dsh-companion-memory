@@ -1,7 +1,7 @@
 # 可插拔 embedding 与升级（P2-1）
 
 > 状态：provider（本地 python / HTTP 端点）、模型与 `maxChars` 配置、**缓存指纹失效**、维度校验与 HTTP 分批/超时
-> 已实现（2026-12-28，v0.9.0 发布）；`tests/vector-index.test.mjs` 9 项。
+> 已实现（2026-12-28，v0.9.0 发布）；`tests/vector-index.test.mjs` 9 项。可选 **SQLite 向量表**（`archiveIndex.vector.sqlite`）也已实现（2026-12-28，v0.9.0 后未发布），`tests/vector-sqlite.test.mjs` 5 项。
 > 向量通道仍是可选增强，失败自动退回纯 BM25（默认关闭）。相关：[README](../README.md#语义向量通道可选v040-起)、[ROADMAP.md](ROADMAP.md) P2-1、[PRIVACY.md](PRIVACY.md) §2。
 
 ## 提供方
@@ -36,7 +36,7 @@ archiveIndex:
 
 ## 缓存指纹与失效规则
 
-缓存文件仍是 `dataDir/vectors-<model 安全化>.bin`，头部新增 `provider` 与 `fingerprint`（`model / provider / http endpoint / maxChars` 的 SHA-256 截断）；
+默认缓存文件是 `dataDir/vectors-<model 安全化>.bin`（也可选下面的 SQLite 向量表），头部新增 `provider` 与 `fingerprint`（`model / provider / http endpoint / maxChars` 的 SHA-256 截断）；
 `version` 仍为 1，旧代码可读新文件（多出的字段被忽略）。加载时：
 
 | 变化项 | 是否让缓存失效 | 说明 |
@@ -57,6 +57,29 @@ archiveIndex:
   失败不会留下半截新向量，也不会改写缓存文件。
 - **错误降级**：任何 embedding 错误都只让本次归档检索退回 BM25，不影响工具与记忆卡通道。
 
+## 存储后端：二进制文件 / SQLite 向量表
+
+默认把向量写入 `dataDir/vectors-<model>.bin`。加下面的配置可改用独立 SQLite 文件（`dataDir/vectors.sqlite`，`path` 可覆盖）：
+
+```yaml
+archiveIndex:
+  vector:
+    enabled: true
+    sqlite:
+      enabled: true          # 默认 false
+      path: ''               # 留空 = <dataDir>/vectors.sqlite
+```
+
+- 实现：`lib/vector-store-sqlite.js`（`meta` 表存缓存头 JSON；`vectors(entry_id, dim, vec BLOB)` 存 Float32；`save()` 在事务内整体替换）。
+  不依赖 sqlite-vec 原生扩展，余弦仍在 JS 计算；`VectorIndex` 通过 `options.store` 使用它，上层 RRF/门控不变。
+- 同一套校验：`CACHE_VERSION` / `model` / `fingerprint` / `dim` 不一致时忽略缓存并重建；不完整或损坏的向量表按无缓存处理。
+- **自动迁移**：开启 SQLite 向量表但 SQLite 里还没有缓存时，`load()` 会尝试读取仍有效的旧二进制文件缓存并写入 SQLite 后沿用；
+  不重新调用 embedding。之后的 `sync` 增量（新增条目）与删除回收都只操作 SQLite。
+- 失败回退：`index.js` 动态 import 失败（旧 Node 无 `node:sqlite`）会告警并退回二进制缓存；运行期存储错误会抛给 `memory_recall` 的向量降级路径。
+- 性能参考（本机真实缓存只读、临时 DB）：2,312 条 512 维 — 迁移/写入约 58ms、DB 约 9.8MB、重载约 34ms；二进制文件为 4.85MB。
+- `VectorIndex.stats()` 新增 `cacheBackend: 'file' | 'sqlite'`；`cachePath` 指向当前后端文件。
+- 隐私：`vectors.sqlite` 与 `vectors-*.bin` 同属派生语义数据，不入版本库（`.gitignore` / CI 隐私闸）。
+
 ## 升级 / 回滚步骤
 
 1. 停用插件或直接改配置：`provider` / `model` / `endpoint` / `maxChars`；
@@ -68,4 +91,5 @@ archiveIndex:
 
 - `tests/vector-index.test.mjs` 9 项：指纹（哪些因素变化/不变化）、增量与删除回收、模型切换分文件、provider/endpoint/maxChars 失效、
   旧缓存兼容、维度/空向量整体校验、HTTP 分批与鉴权、数量/空向量/HTTP 错误、超时、`createEmbedder` 选择。
+- `tests/vector-sqlite.test.mjs` 5 项：SQLite 向量表 BLOB 往返/替换/重开、`VectorIndex` 增量同步与删除回收、指纹失效与维度失败不污染 DB、首次切换自动迁移、`resolveConfig` 合并（Node 无 `node:sqlite` 自动跳过）。
 - 本地真实语料评测仍用 `eval/vector-eval.mjs`（含隐私用例与快照，不入仓）；结果见 `eval/VECTOR-RESULTS.md`。
